@@ -84,6 +84,10 @@ public class SecurityConfig {
                         .requestMatchers("/api/admin/**")
                         .hasRole("ADMIN")
 
+                        // Cart APIs
+                        .requestMatchers("/api/cart/**")
+                        .authenticated()
+
                         // Everything else requires authentication
                         .anyRequest()
                         .authenticated()
