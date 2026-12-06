@@ -16,3 +16,13 @@ export const getCustomerProfile = async () => {
 
 export const getCurrentUserProfile = getCustomerProfile
 
+/**
+ * Change authenticated customer's password
+ * PUT /api/customer/change-password
+ * @param {{ currentPassword: string, newPassword: string, confirmPassword: string }} data
+ */
+export const changeCustomerPassword = async (data) => {
+  const response = await axiosInstance.put('/api/customer/change-password', data)
+  return response.data
+}
+

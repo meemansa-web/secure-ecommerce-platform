@@ -462,6 +462,7 @@ public class VendorServiceImpl implements VendorService {
                             request.getNewPassword()
                     )
             );
+            user.setTokenVersion(user.getTokenVersion() + 1);
 
             userRepository.save(user);
 

@@ -1,11 +1,14 @@
 package com.ecommerce.config;
 
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.http.HttpMethod;
 
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.config.annotation.authentication.configuration.AuthenticationConfiguration;
+import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
 
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.http.SessionCreationPolicy;
@@ -19,6 +22,7 @@ import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.CorsConfigurationSource;
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 
+import com.ecommerce.security.CustomAccessDeniedHandler;
 import com.ecommerce.security.CustomAuthenticationEntryPoint;
 import com.ecommerce.security.JwtAuthenticationFilter;
 
@@ -26,19 +30,32 @@ import java.util.Arrays;
 import java.util.List;
 
 @Configuration
+@EnableMethodSecurity
 public class SecurityConfig {
 
     private final JwtAuthenticationFilter jwtAuthenticationFilter;
     private final CustomAuthenticationEntryPoint authenticationEntryPoint;
+    private final CustomAccessDeniedHandler accessDeniedHandler;
     private final List<String> allowedOrigins;
 
     public SecurityConfig(
             JwtAuthenticationFilter jwtAuthenticationFilter,
             CustomAuthenticationEntryPoint authenticationEntryPoint,
+            String allowedOriginsRaw
+    ) {
+        this(jwtAuthenticationFilter, authenticationEntryPoint, new CustomAccessDeniedHandler(), allowedOriginsRaw);
+    }
+
+    @Autowired
+    public SecurityConfig(
+            JwtAuthenticationFilter jwtAuthenticationFilter,
+            CustomAuthenticationEntryPoint authenticationEntryPoint,
+            CustomAccessDeniedHandler accessDeniedHandler,
             @Value("${app.cors.allowed-origins:http://localhost:5173}") String allowedOriginsRaw
     ) {
         this.jwtAuthenticationFilter = jwtAuthenticationFilter;
         this.authenticationEntryPoint = authenticationEntryPoint;
+        this.accessDeniedHandler = accessDeniedHandler;
         this.allowedOrigins = parseAndValidateOrigins(allowedOriginsRaw);
     }
 
@@ -73,10 +90,9 @@ public class SecurityConfig {
                         )
                 )
 
-                .exceptionHandling(exception ->
-                        exception.authenticationEntryPoint(
-                                authenticationEntryPoint
-                        )
+                .exceptionHandling(exception -> exception
+                        .authenticationEntryPoint(authenticationEntryPoint)
+                        .accessDeniedHandler(accessDeniedHandler)
                 )
 
                 .authorizeHttpRequests(auth -> auth
@@ -87,15 +103,18 @@ public class SecurityConfig {
                                 "/api/vendors/register"
                         )
                         .permitAll()
-                         
-                        .requestMatchers("/api/categories/**").permitAll()
-                        
-                        .requestMatchers("/api/products/**").permitAll()
-                        
-                        .requestMatchers("/api/inventory/**").permitAll()
+
+                        // Public read-only catalog endpoints
+                        .requestMatchers(HttpMethod.GET, "/api/categories/**").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/api/products/**").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/api/inventory/**").permitAll()
 
                         // Customer APIs
                         .requestMatchers("/api/customer/**")
+                        .hasRole("CUSTOMER")
+
+                        // Cart APIs (customer-only)
+                        .requestMatchers("/api/cart/**")
                         .hasRole("CUSTOMER")
 
                         // Vendor APIs
@@ -105,10 +124,6 @@ public class SecurityConfig {
                         // Admin APIs
                         .requestMatchers("/api/admin/**")
                         .hasRole("ADMIN")
-
-                        // Cart APIs
-                        .requestMatchers("/api/cart/**")
-                        .authenticated()
 
                         // Everything else requires authentication
                         .anyRequest()

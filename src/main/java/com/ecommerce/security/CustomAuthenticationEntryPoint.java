@@ -21,18 +21,12 @@ public class CustomAuthenticationEntryPoint
             AuthenticationException authException
     ) throws IOException, ServletException {
 
-        response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
-        response.setContentType("application/json");
-
-        response.getWriter().write(
-                """
-                {
-                  "status": 401,
-                  "error": "Unauthorized",
-                  "message": "Authentication is required",
-                  "path": "%s"
-                }
-                """.formatted(request.getRequestURI())
+        SecurityErrorResponseWriter.writeError(
+                response,
+                HttpServletResponse.SC_UNAUTHORIZED,
+                "Unauthorized",
+                "Authentication is required",
+                request.getRequestURI()
         );
     }
 }

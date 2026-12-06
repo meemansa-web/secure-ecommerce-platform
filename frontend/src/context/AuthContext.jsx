@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback } from 'react'
 import { loginCustomer, verifyOtpLogin } from '../api/authApi'
 import { getCurrentUserProfile } from '../api/userApi'
+import { changeCustomerPassword } from '../api/customerApi'
 import { getAdminProfile } from '../api/adminApi'
 import { AuthContext } from './authContextInstance'
 
@@ -189,16 +190,14 @@ export const AuthProvider = ({ children }) => {
     })
   }, [])
 
-  // Update customer password in session/storage
-  const updatePassword = useCallback((_currentPassword, _newPassword) => {
-    const userKey = user?.email ? `customer_security_${user.email}` : 'customer_security'
-    const securityRecord = {
-      lastPasswordChange: new Date().toISOString(),
-      updatedAt: Date.now(),
-    }
-    localStorage.setItem(userKey, JSON.stringify(securityRecord))
-    return { success: true, message: 'Password updated successfully' }
-  }, [user])
+  // Update customer password via real backend endpoint
+  const updatePassword = useCallback(async (currentPassword, newPassword, confirmPassword) => {
+    return await changeCustomerPassword({
+      currentPassword,
+      newPassword,
+      confirmPassword: confirmPassword ?? newPassword,
+    })
+  }, [])
 
   // Direct Google Sign-In is disabled pending server-side OAuth2 integration
   const loginWithGoogle = useCallback(async () => {

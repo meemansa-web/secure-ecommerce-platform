@@ -10,6 +10,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.core.userdetails.UserDetails;
+import org.springframework.security.core.userdetails.UsernameNotFoundException;
 import org.springframework.security.web.authentication.WebAuthenticationDetailsSource;
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
@@ -53,44 +54,82 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
             userEmail = jwtService.extractUsername(jwt);
         } catch (Exception e) {
             logger.debug("JWT token validation error: {}", e.getMessage());
-
-            response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
-            response.setContentType("application/json");
-
-            response.getWriter().write(
-                    """
-                    {
-                      "status": 401,
-                      "error": "Unauthorized",
-                      "message": "Invalid or expired token",
-                      "path": "%s"
-                    }
-                    """.formatted(request.getRequestURI())
+            SecurityContextHolder.clearContext();
+            SecurityErrorResponseWriter.writeError(
+                    response,
+                    HttpServletResponse.SC_UNAUTHORIZED,
+                    "Unauthorized",
+                    "Invalid or expired token",
+                    request.getRequestURI()
             );
             return;
         }
 
         if (userEmail != null && SecurityContextHolder.getContext().getAuthentication() == null) {
+            UserDetails userDetails;
             try {
-                UserDetails userDetails = customerUserDetailService.loadUserByUsername(userEmail);
+                userDetails = customerUserDetailService.loadUserByUsername(userEmail);
+            } catch (UsernameNotFoundException e) {
+                logger.debug("JWT subject not found: {}", e.getMessage());
+                SecurityContextHolder.clearContext();
+                SecurityErrorResponseWriter.writeError(
+                        response,
+                        HttpServletResponse.SC_UNAUTHORIZED,
+                        "Unauthorized",
+                        "Invalid or expired token",
+                        request.getRequestURI()
+                );
+                return;
+            }
 
-                if (jwtService.isTokenValid(jwt, userDetails)) {
-                    UsernamePasswordAuthenticationToken authentication =
-                            new UsernamePasswordAuthenticationToken(
-                                    userDetails,
-                                    null,
-                                    userDetails.getAuthorities()
-                            );
+            if (!userDetails.isEnabled()) {
+                SecurityContextHolder.clearContext();
+                SecurityErrorResponseWriter.writeError(
+                        response,
+                        HttpServletResponse.SC_FORBIDDEN,
+                        "Forbidden",
+                        "Your account is pending approval or has been disabled. Please contact support.",
+                        request.getRequestURI()
+                );
+                return;
+            }
 
-                    authentication.setDetails(
-                            new WebAuthenticationDetailsSource().buildDetails(request)
+            if (!userDetails.isAccountNonLocked()) {
+                SecurityContextHolder.clearContext();
+                SecurityErrorResponseWriter.writeError(
+                        response,
+                        HttpServletResponse.SC_FORBIDDEN,
+                        "Forbidden",
+                        "Your account has been locked due to security reasons. Please contact support.",
+                        request.getRequestURI()
+                );
+                return;
+            }
+
+            if (!jwtService.isTokenValid(jwt, userDetails)) {
+                SecurityContextHolder.clearContext();
+                SecurityErrorResponseWriter.writeError(
+                        response,
+                        HttpServletResponse.SC_UNAUTHORIZED,
+                        "Unauthorized",
+                        "Invalid, expired, or revoked token",
+                        request.getRequestURI()
+                );
+                return;
+            }
+
+            UsernamePasswordAuthenticationToken authentication =
+                    new UsernamePasswordAuthenticationToken(
+                            userDetails,
+                            null,
+                            userDetails.getAuthorities()
                     );
 
-                    SecurityContextHolder.getContext().setAuthentication(authentication);
-                }
-            } catch (Exception e) {
-                logger.debug("Failed to set user authentication: {}", e.getMessage());
-            }
+            authentication.setDetails(
+                    new WebAuthenticationDetailsSource().buildDetails(request)
+            );
+
+            SecurityContextHolder.getContext().setAuthentication(authentication);
         }
 
         filterChain.doFilter(request, response);

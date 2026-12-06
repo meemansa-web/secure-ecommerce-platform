@@ -20,7 +20,7 @@ public class OtpVerification {
     @Column(nullable = false)
     private String identifier; // Email or Phone number
 
-    @Column(name = "otp_code", nullable = false, length = 6)
+    @Column(name = "otp_code", nullable = false, length = 64)
     private String otpCode;
 
     @Column(name = "expiry_time", nullable = false)

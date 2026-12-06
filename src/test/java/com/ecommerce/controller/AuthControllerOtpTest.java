@@ -9,6 +9,7 @@ import com.ecommerce.service.EmailSenderService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
@@ -20,7 +21,9 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.context.WebApplicationContext;
 
-import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.verify;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -56,6 +59,7 @@ public class AuthControllerOtpTest {
                 .webAppContextSetup(webApplicationContext)
                 .build();
 
+        otpVerificationRepository.deleteByIdentifier(testEmail);
         userRepository.findByEmail(testEmail).ifPresent(userRepository::delete);
         userRepository.findByPhoneNumber(testPhone).ifPresent(userRepository::delete);
 
@@ -73,7 +77,7 @@ public class AuthControllerOtpTest {
     }
 
     @Test
-    @DisplayName("POST /api/auth/otp/send - Successfully sends OTP to email without exposing OTP code in response")
+    @DisplayName("POST /api/auth/otp/send - Successfully sends OTP to email and stores HMAC-SHA256 digest only")
     void testSendOtpApiEmail() throws Exception {
         String jsonPayload = """
                 {
@@ -90,11 +94,18 @@ public class AuthControllerOtpTest {
                 .andExpect(jsonPath("$.channel").value("EMAIL"))
                 .andExpect(jsonPath("$.maskedIdentifier").isNotEmpty())
                 .andExpect(jsonPath("$.devOtpCode").doesNotExist());
+
+        OtpVerification otp = otpVerificationRepository
+                .findTopByIdentifierAndPurposeOrderByCreatedAtDesc(testEmail, "LOGIN")
+                .orElse(null);
+        assertNotNull(otp);
+        assertEquals(64, otp.getOtpCode().length());
+        assertFalse(otp.getOtpCode().matches("\\d{6}"));
     }
 
     @Test
-    @DisplayName("POST /api/auth/otp/send - Successfully sends OTP to mobile number without exposing code")
-    void testSendOtpApiPhone() throws Exception {
+    @DisplayName("POST /api/auth/otp/send - Rejects unimplemented SMS OTP requests honestly")
+    void testSendOtpApiPhoneRejectedWhenSmsNotImplemented() throws Exception {
         String jsonPayload = """
                 {
                     "identifier": "9123456789",
@@ -105,17 +116,13 @@ public class AuthControllerOtpTest {
         mockMvc.perform(post("/api/auth/otp/send")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(jsonPayload))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.success").value(true))
-                .andExpect(jsonPath("$.channel").value("SMS"))
-                .andExpect(jsonPath("$.maskedIdentifier").isNotEmpty())
-                .andExpect(jsonPath("$.devOtpCode").doesNotExist());
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value("SMS OTP delivery is not currently available. Please use your registered email address."));
     }
 
     @Test
-    @DisplayName("POST /api/auth/otp/verify-login - Completes login and returns JWT")
+    @DisplayName("POST /api/auth/otp/verify-login - Completes login using HMAC-verified OTP and returns JWT")
     void testVerifyOtpLoginApiSuccess() throws Exception {
-        // Step 1: Send OTP
         String sendJson = """
                 {
                     "identifier": "controller_otp_user@example.com",
@@ -128,19 +135,25 @@ public class AuthControllerOtpTest {
                         .content(sendJson))
                 .andExpect(status().isOk());
 
-        // Step 2: Fetch securely from DB (never from API response)
-        OtpVerification otp = otpVerificationRepository
-                .findTopByIdentifierAndPurposeOrderByCreatedAtDesc("controller_otp_user@example.com", "LOGIN")
-                .orElse(null);
-        assertNotNull(otp);
+        ArgumentCaptor<String> otpCaptor = ArgumentCaptor.forClass(String.class);
+        verify(emailSenderService).sendOtpEmail(eq(testEmail), otpCaptor.capture());
+        String dispatchedOtp = otpCaptor.getValue();
+        assertNotNull(dispatchedOtp);
+        assertTrue(dispatchedOtp.matches("\\d{6}"));
 
-        // Step 3: Verify OTP
+        OtpVerification stored = otpVerificationRepository
+                .findTopByIdentifierAndPurposeOrderByCreatedAtDesc(testEmail, "LOGIN")
+                .orElse(null);
+        assertNotNull(stored);
+        assertNotEquals(dispatchedOtp, stored.getOtpCode());
+        assertEquals(64, stored.getOtpCode().length());
+
         String verifyJson = String.format("""
                 {
                     "identifier": "controller_otp_user@example.com",
                     "otpCode": "%s"
                 }
-                """, otp.getOtpCode());
+                """, dispatchedOtp);
 
         mockMvc.perform(post("/api/auth/otp/verify-login")
                         .contentType(MediaType.APPLICATION_JSON)

@@ -14,6 +14,7 @@ import com.ecommerce.entity.User;
 import com.ecommerce.enums.OrderStatus;
 import com.ecommerce.enums.PaymentMethod;
 import com.ecommerce.enums.PaymentStatus;
+import com.ecommerce.enums.VendorStatus;
 import com.ecommerce.exception.ProductNotFoundException;
 import com.ecommerce.exception.UserNotFoundException;
 import com.ecommerce.repository.InventoryRepository;
@@ -26,6 +27,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.security.SecureRandom;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
@@ -37,6 +39,7 @@ import java.util.stream.Collectors;
 public class OrderServiceImpl implements OrderService {
 
     private static final Logger logger = LoggerFactory.getLogger(OrderServiceImpl.class);
+    private final SecureRandom secureRandom = new SecureRandom();
 
     private final OrderRepository orderRepository;
     private final ProductRepository productRepository;
@@ -60,8 +63,12 @@ public class OrderServiceImpl implements OrderService {
 
     @Override
     public OrderResponse createOrder(String customerEmail, CreateOrderRequest request) {
-        User user = userRepository.findByEmail(customerEmail)
+        User user = userRepository.findByEmail(customerEmail.trim().toLowerCase())
                 .orElseThrow(() -> new UserNotFoundException("User not found with email: " + customerEmail));
+
+        if (!user.isEnabled() || user.isAccountLocaked()) {
+            throw new IllegalArgumentException("Account is disabled or locked");
+        }
 
         if (request.getItems() == null || request.getItems().isEmpty()) {
             throw new IllegalArgumentException("Order must contain at least one item");
@@ -69,7 +76,7 @@ public class OrderServiceImpl implements OrderService {
 
         Order order = new Order();
         order.setUser(user);
-        String orderNumber = "ORD-" + System.currentTimeMillis() + "-" + (int) (100 + Math.random() * 900);
+        String orderNumber = "ORD-" + System.currentTimeMillis() + "-" + (100 + secureRandom.nextInt(900));
         order.setOrderNumber(orderNumber);
         order.setShippingAddress(request.getShippingAddress() != null ? request.getShippingAddress().trim() : "Default Address");
         order.setStatus(OrderStatus.CONFIRMED);
@@ -80,12 +87,14 @@ public class OrderServiceImpl implements OrderService {
             Product product = productRepository.findById(itemReq.getProductId())
                     .orElseThrow(() -> new ProductNotFoundException("Product not found with id: " + itemReq.getProductId()));
 
-            if (!product.isActive()) {
+            if (!product.isActive()
+                    || !product.getCategory().isActive()
+                    || product.getVendor().getStatus() != VendorStatus.APPROVED) {
                 throw new IllegalArgumentException("Product '" + product.getName() + "' is currently inactive/unavailable");
             }
 
-            // Inventory check & deduction
-            Optional<Inventory> optInv = inventoryRepository.findByProductId(product.getId());
+            // Pessimistic-locked inventory check & deduction
+            Optional<Inventory> optInv = inventoryRepository.findByProductIdForUpdate(product.getId());
             if (optInv.isPresent()) {
                 Inventory inv = optInv.get();
                 if (inv.getQuantity() < itemReq.getQuantity()) {
@@ -132,7 +141,7 @@ public class OrderServiceImpl implements OrderService {
     @Override
     @Transactional(readOnly = true)
     public List<OrderResponse> getCustomerOrders(String customerEmail) {
-        User user = userRepository.findByEmail(customerEmail)
+        User user = userRepository.findByEmail(customerEmail.trim().toLowerCase())
                 .orElseThrow(() -> new UserNotFoundException("User not found with email: " + customerEmail));
 
         return orderRepository.findByUserIdOrderByCreatedAtDesc(user.getId())
@@ -144,7 +153,7 @@ public class OrderServiceImpl implements OrderService {
     @Override
     @Transactional(readOnly = true)
     public OrderResponse getCustomerOrderById(String customerEmail, Long orderId) {
-        User user = userRepository.findByEmail(customerEmail)
+        User user = userRepository.findByEmail(customerEmail.trim().toLowerCase())
                 .orElseThrow(() -> new UserNotFoundException("User not found with email: " + customerEmail));
 
         Order order = orderRepository.findByIdAndUserId(orderId, user.getId())

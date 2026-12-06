@@ -224,7 +224,8 @@ public class AuthServiceImpl implements AuthService {
          */
         String accessToken =
                 jwtService.generateToken(
-                        userDetails
+                        userDetails,
+                        user.getTokenVersion()
                 );
 
 

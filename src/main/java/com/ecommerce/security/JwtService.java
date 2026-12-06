@@ -46,11 +46,17 @@ public class JwtService {
     }
 
 
-    // Generate JWT token
+    // Generate JWT token with default tokenVersion 0
     public String generateToken(UserDetails userDetails) {
+        return generateToken(userDetails, 0);
+    }
+
+    // Generate JWT token bound to user's tokenVersion
+    public String generateToken(UserDetails userDetails, int tokenVersion) {
 
         return Jwts.builder()
                 .subject(userDetails.getUsername())
+                .claim("tv", tokenVersion)
                 .issuedAt(new Date(System.currentTimeMillis()))
                 .expiration(
                         new Date(
@@ -60,6 +66,12 @@ public class JwtService {
                 )
                 .signWith(getSigningKey())
                 .compact();
+    }
+
+    // Extract token version claim (defaults to 0 if absent in legacy tokens)
+    public int extractTokenVersion(String token) {
+        Integer tv = extractClaim(token, claims -> claims.get("tv", Integer.class));
+        return tv != null ? tv : 0;
     }
 
 
@@ -73,7 +85,7 @@ public class JwtService {
     }
 
 
-    // Check whether JWT is valid
+    // Check whether JWT is valid for an active, unlocked user and current tokenVersion
     public boolean isTokenValid(
             String token,
             UserDetails userDetails
@@ -82,9 +94,16 @@ public class JwtService {
         String username =
                 extractUsername(token);
 
-        return username.equals(
-                userDetails.getUsername()
-        ) && !isTokenExpired(token);
+        boolean versionMatches = true;
+        if (userDetails instanceof CustomUserDetails customUserDetails) {
+            versionMatches = extractTokenVersion(token) == customUserDetails.getTokenVersion();
+        }
+
+        return username.equals(userDetails.getUsername())
+                && !isTokenExpired(token)
+                && versionMatches
+                && userDetails.isEnabled()
+                && userDetails.isAccountNonLocked();
     }
 
 

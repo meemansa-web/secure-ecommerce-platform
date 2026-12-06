@@ -9,6 +9,7 @@ import com.ecommerce.entity.CartItem;
 import com.ecommerce.entity.Inventory;
 import com.ecommerce.entity.Product;
 import com.ecommerce.entity.User;
+import com.ecommerce.enums.VendorStatus;
 import com.ecommerce.exception.CartItemNotFoundException;
 import com.ecommerce.exception.InventoryNotFoundException;
 import com.ecommerce.exception.ProductNotFoundException;
@@ -69,7 +70,9 @@ public class CartServiceImpl implements CartService {
         Product product = productRepository.findById(request.getProductId())
                 .orElseThrow(() -> new ProductNotFoundException("Product not found with id: " + request.getProductId()));
 
-        if (!product.isActive()) {
+        if (!product.isActive()
+                || (product.getCategory() != null && !product.getCategory().isActive())
+                || (product.getVendor() != null && product.getVendor().getStatus() != VendorStatus.APPROVED)) {
             throw new IllegalArgumentException("Product is inactive and cannot be added to cart: " + product.getName());
         }
 
@@ -169,7 +172,7 @@ public class CartServiceImpl implements CartService {
     }
 
     private User getUserByEmail(String email) {
-        return userRepository.findByEmail(email)
+        return userRepository.findByEmail(email.trim().toLowerCase())
                 .orElseThrow(() -> new UserNotFoundException("User not found with email: " + email));
     }
 

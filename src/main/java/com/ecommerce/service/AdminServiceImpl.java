@@ -257,6 +257,7 @@ public class AdminServiceImpl implements AdminService {
         user.setPassword(
                 passwordEncoder.encode(request.getNewPassword())
         );
+        user.setTokenVersion(user.getTokenVersion() + 1);
 
         userRepository.save(user);
 

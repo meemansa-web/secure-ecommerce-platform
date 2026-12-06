@@ -34,8 +34,8 @@ export default function ChangePasswordPage() {
     }
     if (!formData.newPassword) {
       errs.newPassword = 'New password is required.'
-    } else if (formData.newPassword.length < 6) {
-      errs.newPassword = 'New password must contain at least 6 characters.'
+    } else if (formData.newPassword.length < 8) {
+      errs.newPassword = 'New password must contain at least 8 characters.'
     } else if (formData.newPassword === formData.currentPassword) {
       errs.newPassword = 'New password cannot be the same as your current password.'
     }
@@ -63,23 +63,39 @@ export default function ChangePasswordPage() {
     if (!validate()) return
 
     setLoading(true)
+    setStatusMessage(null)
 
-    setTimeout(() => {
-      if (updatePassword) {
-        updatePassword(formData.currentPassword, formData.newPassword)
-      }
+    try {
+      const response = await updatePassword(
+        formData.currentPassword,
+        formData.newPassword,
+        formData.confirmPassword
+      )
 
-      setLoading(false)
       setStatusMessage({
         type: 'success',
-        text: 'Your password has been changed successfully. You can now use your new password for your account.',
+        text:
+          response?.message ||
+          'Your password has been changed successfully. Please use your new password on your next sign-in.',
       })
       setFormData({
         currentPassword: '',
         newPassword: '',
         confirmPassword: '',
       })
-    }, 600)
+    } catch (err) {
+      const msg =
+        err.response?.data?.message ||
+        err.response?.data?.error ||
+        err.message ||
+        'Failed to update password. Please verify your current password.'
+      setStatusMessage({
+        type: 'error',
+        text: msg,
+      })
+    } finally {
+      setLoading(false)
+    }
   }
 
   return (
@@ -177,7 +193,7 @@ export default function ChangePasswordPage() {
                 name="newPassword"
                 value={formData.newPassword}
                 onChange={handleChange}
-                placeholder="At least 6 characters"
+                placeholder="At least 8 characters"
                 className="login-input"
                 style={{
                   width: '100%',
