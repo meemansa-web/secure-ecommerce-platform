@@ -6,6 +6,8 @@
   position: sticky;
   top: 0;
   z-index: 100;
+  width: 100%;
+  max-width: 100%;
   background-color: var(--bg-nav);
   backdrop-filter: blur(16px);
   -webkit-backdrop-filter: blur(16px);
@@ -486,10 +488,118 @@
 
   .navbar-mobile-toggle {
     display: block;
+    flex-shrink: 0;
   }
 
   .navbar-inner {
-    padding: 0 1.25rem;
+    padding: 0 1rem;
+    gap: 0.5rem;
+  }
+}
+
+@media (max-width: 640px) {
+  .announcement-bar {
+    padding: 0.35rem 0.65rem;
+    font-size: 0.625rem;
+    letter-spacing: 0.08em;
+  }
+
+  .navbar-inner {
+    padding: 0 0.75rem;
+    gap: 0.4rem;
+  }
+
+  .navbar-brand-col {
+    min-width: 0;
+  }
+
+  .navbar-brand-link {
+    gap: 0.45rem;
+  }
+
+  .navbar-brand-img {
+    height: 32px;
+  }
+
+  .navbar-brand-name {
+    font-size: 1.05rem;
+    letter-spacing: 0.12em;
+  }
+
+  .navbar-brand-sub {
+    display: none;
+  }
+
+  .navbar-right-actions {
+    gap: 0.3rem;
+    flex-shrink: 0;
+  }
+
+  .navbar-icon-btn {
+    padding: 0.3rem;
+  }
+
+  .navbar-auth-buttons {
+    gap: 0.35rem;
+  }
+
+  .navbar-auth-link {
+    font-size: 0.75rem;
+    padding: 0.3rem 0.4rem;
+    white-space: nowrap;
+  }
+
+  .navbar-auth-btn-primary {
+    font-size: 0.6875rem;
+    padding: 0.35rem 0.55rem;
+    white-space: nowrap;
+  }
+
+  /* Theme toggle remains available inside the mobile drawer's Appearance row */
+  .theme-toggle-btn {
+    display: none;
+  }
+
+  .customer-dropdown-trigger {
+    padding: 0.3rem 0.55rem;
+    font-size: 0.75rem;
+    max-width: 110px;
+  }
+
+  .customer-trigger-name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    max-width: 72px;
+  }
+}
+
+@media (max-width: 480px) {
+  .navbar-auth-buttons .navbar-icon-btn[aria-label="Wishlist"],
+  .navbar-auth-btn-primary[href="/register"] {
+    display: none;
+  }
+
+  .navbar-inner {
+    padding: 0 0.6rem;
+    gap: 0.3rem;
+  }
+
+  .navbar-brand-img {
+    height: 28px;
+  }
+
+  .navbar-brand-name {
+    font-size: 0.95rem;
+    letter-spacing: 0.1em;
+  }
+
+  .customer-dropdown-trigger {
+    max-width: 92px;
+  }
+
+  .customer-trigger-name {
+    max-width: 56px;
   }
 }
 

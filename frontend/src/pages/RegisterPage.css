@@ -420,8 +420,22 @@
 
 /* Responsive */
 @media (max-width: 600px) {
+  .register-page-root {
+    padding: 3rem 1rem;
+  }
+
   .register-card {
-    padding: 2.5rem 1.5rem;
+    padding: 2rem 1.25rem;
+  }
+
+  .account-type-tabs {
+    gap: 0.35rem;
+  }
+
+  .type-tab-btn {
+    padding: 0.65rem 0.5rem;
+    gap: 0.45rem;
+    min-width: 0;
   }
 
   .form-row-2 {

@@ -60,8 +60,8 @@ public class AuthRateLimitFilter extends OncePerRequestFilter {
         if (!"POST".equalsIgnoreCase(request.getMethod())) {
             return true;
         }
-        String uri = request.getRequestURI();
-        return !PROTECTED_PATHS.contains(uri);
+        String normalizedPath = normalizeRequestPath(request);
+        return !PROTECTED_PATHS.contains(normalizedPath);
     }
 
     @Override
@@ -78,7 +78,8 @@ public class AuthRateLimitFilter extends OncePerRequestFilter {
             evictExpiredEntries(cutoff);
         }
 
-        String clientKey = resolveClientIp(request) + ":" + request.getRequestURI();
+        String normalizedPath = normalizeRequestPath(request);
+        String clientKey = resolveClientIp(request) + ":" + normalizedPath;
         Deque<Long> timestamps = requestTimestamps.get(clientKey);
         if (timestamps == null) {
             if (requestTimestamps.size() >= maxTrackedKeys) {
@@ -147,6 +148,36 @@ public class AuthRateLimitFilter extends OncePerRequestFilter {
         if (keys.hasNext()) {
             requestTimestamps.remove(keys.next());
         }
+    }
+
+    private String normalizeRequestPath(HttpServletRequest request) {
+        String rawUri = request.getRequestURI();
+        if (rawUri == null || rawUri.isBlank()) {
+            return "";
+        }
+        String contextPath = request.getContextPath();
+        String path = rawUri;
+        if (contextPath != null && !contextPath.isEmpty() && path.startsWith(contextPath)) {
+            path = path.substring(contextPath.length());
+        }
+        String[] rawSegments = path.split("/");
+        StringBuilder normalized = new StringBuilder();
+        for (String segment : rawSegments) {
+            int semiIdx = segment.indexOf(';');
+            String clean = semiIdx >= 0 ? segment.substring(0, semiIdx) : segment;
+            if (clean.isEmpty() || ".".equals(clean)) {
+                continue;
+            }
+            if ("..".equals(clean)) {
+                int lastSlash = normalized.lastIndexOf("/");
+                if (lastSlash >= 0) {
+                    normalized.delete(lastSlash, normalized.length());
+                }
+                continue;
+            }
+            normalized.append('/').append(clean);
+        }
+        return normalized.length() == 0 ? "/" : normalized.toString();
     }
 
     private String resolveClientIp(HttpServletRequest request) {

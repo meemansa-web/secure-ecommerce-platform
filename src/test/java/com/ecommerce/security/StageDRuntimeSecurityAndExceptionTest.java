@@ -6,6 +6,8 @@ import com.ecommerce.exception.GlobalExceptionHandler;
 import com.ecommerce.exception.ServiceUnavailableException;
 import com.ecommerce.exception.TooManyRequestsException;
 import com.ecommerce.exception.UserNotFoundException;
+import com.ecommerce.service.email.EmailMessage;
+import com.ecommerce.service.email.EmailTransport;
 import jakarta.servlet.FilterChain;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -55,6 +57,53 @@ class StageDRuntimeSecurityAndExceptionTest {
         // Valid config passes
         ReflectionTestUtils.setField(validator, "mailPassword", "real-configured-smtp-secret");
         assertDoesNotThrow(() -> ReflectionTestUtils.invokeMethod(validator, "validateMandatoryProductionConfig"));
+    }
+
+    @Test
+    @DisplayName("ProductionConfigValidator allows future non-SMTP EmailTransport without SMTP credentials")
+    void testProductionConfigValidatorWithCustomHttpTransport() {
+        EmailTransport customHttpTransport = new EmailTransport() {
+            @Override
+            public boolean isConfigured() {
+                return true;
+            }
+
+            @Override
+            public void send(EmailMessage message) {
+            }
+        };
+
+        ProductionConfigValidator validator = new ProductionConfigValidator(customHttpTransport);
+        ReflectionTestUtils.setField(validator, "dbUrl", "jdbc:mysql://prod-db:3306/nivora?useSSL=true");
+        ReflectionTestUtils.setField(validator, "dbUsername", "nivora_user");
+        ReflectionTestUtils.setField(validator, "dbPassword", "super-secret-value-123");
+        ReflectionTestUtils.setField(validator, "frontendUrl", "https://shop.nivora.example");
+        ReflectionTestUtils.setField(validator, "appFrontendUrl", "https://shop.nivora.example");
+        ReflectionTestUtils.setField(validator, "mailUsername", "");
+        ReflectionTestUtils.setField(validator, "mailPassword", "");
+
+        assertDoesNotThrow(() -> ReflectionTestUtils.invokeMethod(validator, "validateMandatoryProductionConfig"));
+
+        EmailTransport unconfiguredCustom = new EmailTransport() {
+            @Override
+            public boolean isConfigured() {
+                return false;
+            }
+
+            @Override
+            public void send(EmailMessage message) {
+            }
+        };
+        ProductionConfigValidator failingValidator = new ProductionConfigValidator(unconfiguredCustom);
+        ReflectionTestUtils.setField(failingValidator, "dbUrl", "jdbc:mysql://prod-db:3306/nivora?useSSL=true");
+        ReflectionTestUtils.setField(failingValidator, "dbUsername", "nivora_user");
+        ReflectionTestUtils.setField(failingValidator, "dbPassword", "super-secret-value-123");
+        ReflectionTestUtils.setField(failingValidator, "frontendUrl", "https://shop.nivora.example");
+        ReflectionTestUtils.setField(failingValidator, "appFrontendUrl", "https://shop.nivora.example");
+        assertThrows(
+                IllegalStateException.class,
+                () -> ReflectionTestUtils.invokeMethod(failingValidator, "validateMandatoryProductionConfig")
+        );
     }
 
     @Test

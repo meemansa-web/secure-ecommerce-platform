@@ -1,6 +1,9 @@
 package com.ecommerce.config;
 
+import com.ecommerce.service.email.EmailTransport;
+import com.ecommerce.service.email.SmtpEmailTransport;
 import jakarta.annotation.PostConstruct;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Profile;
 import org.springframework.stereotype.Component;
@@ -10,6 +13,8 @@ import java.util.List;
 /**
  * Fails fast on startup under the 'prod' profile when mandatory production configuration is missing
  * or still contains unreplaced example placeholders, without logging any secret values.
+ * Checks SMTP credentials only when SmtpEmailTransport is active so a future HTTP email transport
+ * implementation can be swapped in without requiring irrelevant SMTP properties.
  */
 @Component
 @Profile("prod")
@@ -21,6 +26,8 @@ public class ProductionConfigValidator {
             "your_base64_",
             "your_email_"
     );
+
+    private final EmailTransport emailTransport;
 
     @Value("${spring.datasource.url:}")
     private String dbUrl;
@@ -43,6 +50,15 @@ public class ProductionConfigValidator {
     @Value("${spring.mail.password:}")
     private String mailPassword;
 
+    public ProductionConfigValidator() {
+        this(null);
+    }
+
+    @Autowired
+    public ProductionConfigValidator(@Autowired(required = false) EmailTransport emailTransport) {
+        this.emailTransport = emailTransport;
+    }
+
     @PostConstruct
     void validateMandatoryProductionConfig() {
         requireNonBlank("DB_URL (spring.datasource.url)", dbUrl);
@@ -53,8 +69,16 @@ public class ProductionConfigValidator {
         requireNonBlank("DB_PASSWORD (spring.datasource.password)", dbPassword);
         requireNonBlank("FRONTEND_URL (app.cors.allowed-origins)", frontendUrl);
         requireNonBlank("APP_FRONTEND_URL (app.frontend.url)", appFrontendUrl);
-        requireNonBlank("MAIL_USERNAME (spring.mail.username)", mailUsername);
-        requireNonBlank("MAIL_PASSWORD (spring.mail.password)", mailPassword);
+
+        if (emailTransport == null || emailTransport instanceof SmtpEmailTransport) {
+            requireNonBlank("MAIL_USERNAME (spring.mail.username)", mailUsername);
+            requireNonBlank("MAIL_PASSWORD (spring.mail.password)", mailPassword);
+        } else if (!emailTransport.isConfigured()) {
+            throw new IllegalStateException(
+                    "Configured EmailTransport (" + emailTransport.getClass().getSimpleName()
+                            + ") is missing required production configuration."
+            );
+        }
     }
 
     private static void requireNonBlank(String propertyLabel, String value) {

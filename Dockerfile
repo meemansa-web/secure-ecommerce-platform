@@ -17,6 +17,9 @@ RUN mvn -B clean package -DskipTests
 FROM eclipse-temurin:21-jre-alpine
 WORKDIR /app
 
+# Apply latest Alpine security updates
+RUN apk upgrade --no-cache
+
 # Create non-root system user and group
 RUN addgroup -S nivora && adduser -S nivora -G nivora
 
