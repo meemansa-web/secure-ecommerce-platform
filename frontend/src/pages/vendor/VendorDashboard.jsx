@@ -78,8 +78,17 @@ export default function VendorDashboard() {
       if (lowStockRes.status === 'fulfilled' && Array.isArray(lowStockRes.value)) {
         setLowStockProducts(lowStockRes.value)
       }
+
+      const firstRejected = [profileRes, productsRes, lowStockRes].find((r) => r.status === 'rejected')
+      if (firstRejected) {
+        setError(
+          firstRejected.reason?.userMessage ||
+            firstRejected.reason?.response?.data?.message ||
+            'Failed to load some dashboard metrics. Please refresh.'
+        )
+      }
     } catch (err) {
-      setError('Failed to load some dashboard metrics. Please refresh.')
+      setError(err?.userMessage || 'Failed to load some dashboard metrics. Please refresh.')
     } finally {
       setLoading(false)
       setRefreshing(false)

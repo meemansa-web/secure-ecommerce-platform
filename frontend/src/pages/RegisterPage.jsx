@@ -32,6 +32,7 @@ export default function RegisterPage() {
     lastName: '',
     username: '',
     email: '',
+    phoneNumber: '',
     password: '',
     confirmPassword: '',
     // Vendor Specific Fields
@@ -163,11 +164,13 @@ export default function RegisterPage() {
 
     try {
       if (accountType === 'CUSTOMER') {
+        const cleanPhone = (formData.phoneNumber || '').trim()
         const payload = {
           firstName: formData.firstName.trim(),
           lastName: formData.lastName.trim(),
           username: formData.username.trim(),
           email: formData.email.trim().toLowerCase(),
+          ...(cleanPhone ? { phoneNumber: cleanPhone } : {}),
           password: formData.password,
         }
 
@@ -247,6 +250,8 @@ export default function RegisterPage() {
           setApiError(serverMessage || 'Invalid request. Please check your information.')
         } else if (status === 409) {
           setApiError(serverMessage || 'Email, username, or business email is already in use.')
+        } else if (status === 429) {
+          setApiError(serverMessage || 'Too many registration requests. Please wait and try again.')
         } else if (status >= 500) {
           setApiError('A server error occurred. Please try again later.')
         } else {

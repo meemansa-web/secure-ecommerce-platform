@@ -43,15 +43,14 @@ export const AuthProvider = ({ children }) => {
         if (savedUserRole === 'ADMIN') {
           try {
             profile = await getAdminProfile()
-          } catch {
+          } catch (adminErr) {
+            if (adminErr.response?.status === 401) {
+              throw adminErr
+            }
             profile = await getCurrentUserProfile()
           }
         } else {
-          try {
-            profile = await getCurrentUserProfile()
-          } catch {
-            // Fallback
-          }
+          profile = await getCurrentUserProfile()
         }
 
         if (profile) {
@@ -68,8 +67,8 @@ export const AuthProvider = ({ children }) => {
           localStorage.setItem('user', JSON.stringify(updatedUser))
         }
       } catch (err) {
-        // If 401 or invalid token, clean up session
-        if (err.response?.status === 401 || err.response?.status === 403) {
+        // Clear session only on 401 (invalid/expired/revoked JWT); do not log out on 403/500/network errors
+        if (err.response?.status === 401) {
           localStorage.removeItem('token')
           localStorage.removeItem('user')
           setToken(null)
@@ -82,6 +81,20 @@ export const AuthProvider = ({ children }) => {
     }
 
     restoreSession()
+  }, [])
+
+  // Keep React auth state synchronized when axios interceptor clears an expired/revoked 401 session
+  useEffect(() => {
+    const handleAuthExpired = () => {
+      localStorage.removeItem('token')
+      localStorage.removeItem('user')
+      setToken(null)
+      setUser(null)
+      setRole(null)
+    }
+
+    window.addEventListener('nivora:auth-expired', handleAuthExpired)
+    return () => window.removeEventListener('nivora:auth-expired', handleAuthExpired)
   }, [])
 
   // Helper to persist and enrich user profile after login

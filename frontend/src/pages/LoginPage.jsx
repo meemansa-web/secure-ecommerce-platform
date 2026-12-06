@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react'
+import React, { useState, useEffect, useRef, useCallback } from 'react'
 import { Link, useNavigate, useLocation } from 'react-router-dom'
 import {
   Lock,
@@ -8,7 +8,6 @@ import {
   AlertCircle,
   CheckCircle2,
   Smartphone,
-  ArrowRight,
   RefreshCw,
   ArrowLeft,
   Loader2,
@@ -51,12 +50,35 @@ export default function LoginPage() {
       : null
   )
 
+  const redirectUserByRole = useCallback(
+    (userRole) => {
+      const fromPath = location.state?.from?.pathname
+      const safeFrom =
+        fromPath && fromPath !== '/login' && fromPath !== '/unauthorized' ? fromPath : null
+
+      if (userRole === 'ADMIN') {
+        const dest = safeFrom?.startsWith('/admin') ? safeFrom : '/admin/dashboard'
+        navigate(dest, { replace: true })
+      } else if (userRole === 'VENDOR') {
+        const dest = safeFrom?.startsWith('/vendor') ? safeFrom : '/vendor/dashboard'
+        navigate(dest, { replace: true })
+      } else {
+        const dest =
+          safeFrom && !safeFrom.startsWith('/admin') && !safeFrom.startsWith('/vendor')
+            ? safeFrom
+            : '/'
+        navigate(dest, { replace: true })
+      }
+    },
+    [location.state, navigate]
+  )
+
   // Redirect if already authenticated
   useEffect(() => {
     if (isAuthenticated) {
       redirectUserByRole(role)
     }
-  }, [isAuthenticated, role])
+  }, [isAuthenticated, role, redirectUserByRole])
 
   // Countdown timer for OTP resend
   useEffect(() => {
@@ -70,26 +92,6 @@ export default function LoginPage() {
       if (timer) clearInterval(timer)
     }
   }, [otpCountdown])
-
-  const redirectUserByRole = (userRole) => {
-    if (userRole === 'ADMIN') {
-      const dest = location.state?.from?.pathname?.startsWith('/admin')
-        ? location.state.from.pathname
-        : '/admin/dashboard'
-      navigate(dest, { replace: true })
-    } else if (userRole === 'VENDOR') {
-      const dest = location.state?.from?.pathname?.startsWith('/vendor')
-        ? location.state.from.pathname
-        : '/vendor/dashboard'
-      navigate(dest, { replace: true })
-    } else {
-      const fromPath = location.state?.from?.pathname
-      const dest = fromPath && !fromPath.startsWith('/admin') && !fromPath.startsWith('/vendor')
-        ? fromPath
-        : '/'
-      navigate(dest, { replace: true })
-    }
-  }
 
   // --------------------------------------------------------------------------
   // PASSWORD LOGIN HANDLERS
@@ -122,6 +124,35 @@ export default function LoginPage() {
     if (error) setError(null)
   }
 
+  const resolveLoginError = (err, options = {}) => {
+    const {
+      unauthorizedMsg = 'Invalid credentials. Please verify and try again.',
+      rateLimitMsg = 'Too many attempts. Please wait and try again.',
+      fallbackMsg = 'Authentication failed. Please try again.',
+    } = options
+    if (!err.response) {
+      return 'Unable to reach the server. Please ensure the backend is running.'
+    }
+    const { status, data } = err.response
+    const serverMsg = data?.message || data?.error
+    if (status === 401) {
+      return serverMsg || unauthorizedMsg
+    }
+    if (status === 403) {
+      return serverMsg || 'Your account is disabled, locked, or pending approval.'
+    }
+    if (status === 404) {
+      return serverMsg || 'No account registered with this email.'
+    }
+    if (status === 429) {
+      return serverMsg || rateLimitMsg
+    }
+    if (status >= 500) {
+      return 'A server error occurred. Please try again later.'
+    }
+    return serverMsg || fallbackMsg
+  }
+
   const handlePasswordSubmit = async (e) => {
     e.preventDefault()
     setError(null)
@@ -133,21 +164,13 @@ export default function LoginPage() {
       redirectUserByRole(response.role)
     } catch (err) {
       setLoading(false)
-      if (!err.response) {
-        setError('Unable to reach the server. Please ensure the backend is running.')
-      } else {
-        const { status, data } = err.response
-        const serverMsg = data?.message || data?.error
-        if (status === 401) {
-          setError(serverMsg || 'Invalid email or password. Please verify your credentials.')
-        } else if (status === 403) {
-          setError(serverMsg || 'Your account is disabled, locked, or pending approval.')
-        } else if (status === 404) {
-          setError(serverMsg || 'No account registered with this email.')
-        } else {
-          setError(serverMsg || 'Sign in failed. Please check your credentials.')
-        }
-      }
+      setError(
+        resolveLoginError(err, {
+          unauthorizedMsg: 'Invalid email or password. Please verify your credentials.',
+          rateLimitMsg: 'Too many sign-in attempts. Please wait and try again.',
+          fallbackMsg: 'Sign in failed. Please check your credentials.',
+        })
+      )
     }
   }
 
@@ -195,12 +218,12 @@ export default function LoginPage() {
         }
       }, 100)
     } catch (err) {
-      if (!err.response) {
-        setError('Unable to reach the server. Please ensure the backend is running.')
-      } else {
-        const serverMsg = err.response?.data?.message || err.response?.data?.error
-        setError(serverMsg || 'Failed to send verification code. Please check details.')
-      }
+      setError(
+        resolveLoginError(err, {
+          rateLimitMsg: 'Too many OTP requests. Please wait and try again.',
+          fallbackMsg: 'Failed to send verification code. Please check details.',
+        })
+      )
     } finally {
       setLoading(false)
     }
@@ -217,12 +240,12 @@ export default function LoginPage() {
       setOtpCountdown(60)
       setInfoMessage(`New verification code sent to ${res.maskedIdentifier}`)
     } catch (err) {
-      if (!err.response) {
-        setError('Unable to reach the server. Please try again.')
-      } else {
-        const serverMsg = err.response?.data?.message || err.response?.data?.error
-        setError(serverMsg || 'Could not resend code. Please try again.')
-      }
+      setError(
+        resolveLoginError(err, {
+          rateLimitMsg: 'Too many OTP requests. Please wait before resending.',
+          fallbackMsg: 'Could not resend code. Please try again.',
+        })
+      )
     } finally {
       setResendingOtp(false)
     }
@@ -276,12 +299,13 @@ export default function LoginPage() {
       redirectUserByRole(authResponse.role)
     } catch (err) {
       setLoading(false)
-      if (!err.response) {
-        setError('Unable to reach the server. Please try again.')
-      } else {
-        const serverMsg = err.response?.data?.message || err.response?.data?.error
-        setError(serverMsg || 'Invalid verification code. Please check and try again.')
-      }
+      setError(
+        resolveLoginError(err, {
+          unauthorizedMsg: 'Invalid or expired verification code. Please try again.',
+          rateLimitMsg: 'Too many verification attempts. Please request a new code.',
+          fallbackMsg: 'Invalid verification code. Please check and try again.',
+        })
+      )
     }
   }
 
