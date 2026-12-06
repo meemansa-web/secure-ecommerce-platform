@@ -5,6 +5,8 @@ import com.ecommerce.dto.request.VerifyOtpLoginRequest;
 import com.ecommerce.dto.response.AuthResponse;
 import com.ecommerce.dto.response.OtpResponse;
 import com.ecommerce.entity.User;
+import com.ecommerce.exception.ServiceUnavailableException;
+import com.ecommerce.exception.TooManyRequestsException;
 import com.ecommerce.exception.UserNotFoundException;
 import com.ecommerce.repository.OtpVerificationRepository;
 import com.ecommerce.repository.UserRepository;
@@ -85,7 +87,7 @@ public class OtpServiceImpl implements OtpService {
                         long secondsSince = java.time.Duration.between(existingOtp.getCreatedAt(), LocalDateTime.now()).getSeconds();
                         if (secondsSince < 60) {
                             long waitTime = 60 - secondsSince;
-                            throw new IllegalArgumentException("Please wait " + waitTime + " seconds before requesting another verification code.");
+                            throw new TooManyRequestsException("Please wait " + waitTime + " seconds before requesting another verification code.");
                         }
                     }
                 });
@@ -109,7 +111,7 @@ public class OtpServiceImpl implements OtpService {
             emailSenderService.sendOtpEmail(user.getEmail(), otpCode);
         } catch (Exception e) {
             logger.error("Failed to dispatch OTP email via SMTP for {}", maskedIdentifier);
-            throw new IllegalArgumentException("Unable to deliver verification code to your email. Please try again later.");
+            throw new ServiceUnavailableException("Unable to deliver verification code to your email. Please try again later.", e);
         }
 
         logger.info("[OTP DISPATCH] Dispatched to {} ({}) for user {} (Role: {})",

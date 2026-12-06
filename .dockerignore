@@ -1,0 +1,36 @@
+# Version control & local secrets
+.git
+.gitignore
+.env
+.env.*
+!.env.example
+!.env.docker.example
+
+# Build outputs & logs
+target/
+*.log
+
+# Frontend (deployed separately as static assets)
+frontend/
+
+# Database backups & local dumps
+backups/
+*.sql
+!src/main/resources/db/migration/*.sql
+*.sql.gz
+*.dump
+
+# Unrelated Postman / AeroSaga workspace files
+src/main/java/postman/
+src/main/java/.postman/
+
+# Documentation & IDE files
+*.md
+.idea/
+.vscode/
+.mvn/
+mvnw
+mvnw.cmd
+docker-compose.yml
+Dockerfile*
+.dockerignore

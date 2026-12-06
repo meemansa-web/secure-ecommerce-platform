@@ -41,12 +41,17 @@ frontend/dist/
 ### Logs ###
 *.log
 
-### Local Environment and Secrets ###
+### Local Environment, Secrets and Backups ###
 .env
 .env.*
 !.env.example
+!.env.docker.example
 !frontend/.env.example
 application-local.properties
 application-*.local.properties
 *.pem
 *.key
+backups/
+*.sql.gz
+*.dump
+*.bak
