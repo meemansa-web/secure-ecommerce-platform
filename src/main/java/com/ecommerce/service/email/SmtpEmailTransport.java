@@ -4,16 +4,18 @@ import jakarta.mail.internet.InternetAddress;
 import jakarta.mail.internet.MimeMessage;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.mail.javamail.MimeMessageHelper;
 import org.springframework.stereotype.Component;
 
 /**
  * Default SMTP transport backed by Spring's JavaMailSender.
- * Note: Some cloud platforms restrict outbound SMTP ports (25/465/587);
- * an HTTP-based EmailTransport bean can replace this in Phase 2 without changing callers.
+ * Selected when app.mail.provider=smtp (default for local development).
+ * When app.mail.provider=brevo, BrevoEmailTransport handles delivery over HTTPS (port 443).
  */
 @Component
+@ConditionalOnProperty(name = "app.mail.provider", havingValue = "smtp", matchIfMissing = true)
 public class SmtpEmailTransport implements EmailTransport {
 
     private final JavaMailSender mailSender;

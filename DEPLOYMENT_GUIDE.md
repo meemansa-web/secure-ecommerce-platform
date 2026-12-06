@@ -33,11 +33,14 @@ Set all secrets through your platform secret manager (never commit `.env` or `.e
 | `APP_FRONTEND_URL` | Yes | Primary frontend origin used in email CTA links | `https://shop.example.com` |
 | `FORWARD_HEADERS_STRATEGY` | No (default `none`) | Set to `framework` or `native` **only** behind a trusted reverse proxy/load balancer | `none` |
 | `AUTH_RATE_LIMIT_PER_MIN` | No (default `30`) | Per-instance sliding-window POST limit per IP per auth endpoint | `30` |
+| `APP_MAIL_PROVIDER` | No (default `smtp`) | Mail transport selector: `smtp` (local) or `brevo` (Render Free / HTTPS) | `brevo` |
 | `MAIL_HOST` / `MAIL_PORT` | SMTP only | Outbound SMTP host & port (`587` STARTTLS) | `smtp.gmail.com` / `587` |
-| `MAIL_USERNAME` / `MAIL_PASSWORD` | SMTP only | SMTP authentication credentials (App Password / SMTP key) | `<smtp_user>` / `<smtp_secret>` |
-| `MAIL_FROM` / `MAIL_FROM_NAME` | Yes | Transactional sender identity | `noreply@example.com` / `Nivora` |
+| `MAIL_USERNAME` / `MAIL_PASSWORD` | SMTP only | SMTP authentication credentials (required only when `APP_MAIL_PROVIDER=smtp`) | `<smtp_user>` / `<smtp_secret>` |
+| `BREVO_API_KEY` / `BREVO_API_ENDPOINT` | Brevo HTTPS only | Brevo Transactional Email v3 API key & endpoint (required when `APP_MAIL_PROVIDER=brevo`) | `<brevo_api_key>` / `https://api.brevo.com/v3/smtp/email` |
+| `MAIL_FROM` / `MAIL_FROM_NAME` | Yes | Verified transactional sender identity (falls back to `MAIL_USERNAME` only in SMTP mode) | `noreply@example.com` / `Nivora` |
 | `MAIL_CONNECTION_TIMEOUT` / `MAIL_TIMEOUT` / `MAIL_WRITE_TIMEOUT` | No (default `5000`) | Explicit SMTP timeouts in milliseconds | `5000` |
-| `DB_POOL_MAX_SIZE` / `DB_POOL_MIN_IDLE` | No (`10` / `2`) | HikariCP pool bounds | `10` / `2` |
+| `JAVA_TOOL_OPTIONS` | No (Dockerfile default) | JVM container memory flags; defaults to `-XX:MaxRAMPercentage=55.0 -XX:ReservedCodeCacheSize=64m -Xss256k` | `-XX:+UseContainerSupport -XX:MaxRAMPercentage=55.0 -XX:ReservedCodeCacheSize=64m -Xss256k -XX:+ExitOnOutOfMemoryError -Djava.security.egd=file:/dev/./urandom` |
+| `DB_POOL_MAX_SIZE` / `DB_POOL_MIN_IDLE` | No (`10` / `2`) | HikariCP pool bounds (`5` / `1` recommended for Render Free / free MySQL tiers) | `5` / `1` |
 | `DB_CONNECTION_TIMEOUT` / `DB_VALIDATION_TIMEOUT` | No (`30000` / `5000`) | HikariCP connection & validation timeouts in ms | `30000` / `5000` |
 | `MAX_FILE_SIZE` / `MAX_REQUEST_SIZE` / `MAX_FORM_POST_SIZE` | No (`5MB` / `10MB` / `2MB`) | HTTP & multipart payload bounds | `5MB` / `10MB` / `2MB` |
 
@@ -73,20 +76,14 @@ Prior commits in Git history (`c9129e7`, `ce0000c`, `135d349`, `b5575b9` before 
 
 ---
 
-## 5. Email Delivery Configuration & Future HTTP Email Provider (Phase 2)
+## 5. Email Delivery Configuration (SMTP Local & Brevo HTTPS Production)
 
-### Current SMTP Mode & Timeout Safeguards
-- `SmtpEmailTransport` delegates to `JavaMailSender` with explicit `mail.smtp.starttls.enable=true`, `mail.smtp.starttls.required=true`, `connectiontimeout`, `timeout`, and `writetimeout` (`5000 ms` defaults).
-- **Critical operational note:** Many cloud PaaS providers (Railway, Render, Vercel serverless, DigitalOcean, etc.) block or throttle outbound SMTP ports (`25`, `465`, `587`).
-- **`ProductionConfigValidator`** inspects the active `EmailTransport` bean:
+### Conditional Transport Selection
+- **Local Development (`APP_MAIL_PROVIDER=smtp`, default):** `SmtpEmailTransport` (`@ConditionalOnProperty(name = "app.mail.provider", havingValue = "smtp", matchIfMissing = true)`) delegates to `JavaMailSender` with explicit `mail.smtp.starttls.enable=true`, `mail.smtp.starttls.required=true`, `connectiontimeout`, `timeout`, and `writetimeout` (`5000 ms` defaults).
+- **Render Free / Cloud HTTPS (`APP_MAIL_PROVIDER=brevo`):** `BrevoEmailTransport` (`@ConditionalOnProperty(name = "app.mail.provider", havingValue = "brevo")`) dispatches transactional email (OTP codes, welcome emails, order confirmations, and any future password-reset mailers using `EmailTransport`) over HTTPS (`POST https://api.brevo.com/v3/smtp/email` on port `443`), bypassing outbound SMTP port blocks (`25`, `465`, `587`).
+- **`ProductionConfigValidator`** inspects the active `EmailTransport` bean at startup under `@Profile("prod")`:
   - When `SmtpEmailTransport` is active, it enforces non-blank `MAIL_USERNAME` and `MAIL_PASSWORD`.
-  - When you plug in a future HTTP-based `EmailTransport` bean (`@Primary`), `ProductionConfigValidator` checks `emailTransport.isConfigured()` instead and does **not** demand irrelevant `MAIL_USERNAME` or `MAIL_PASSWORD` variables.
-
-### Provider-Independent Future HTTP Email Adapter Pattern
-1. Implement `com.ecommerce.service.email.EmailTransport` (e.g., `HttpEmailTransport` calling your chosen HTTPS email API via `RestClient`).
-2. Read provider credentials solely from new environment variables (`EMAIL_API_KEY`, `EMAIL_API_ENDPOINT`, `app.mail.from`, `app.mail.from-name`).
-3. Mark the new bean `@Primary` (or guard `SmtpEmailTransport` via `@ConditionalOnProperty(name = "app.mail.provider", havingValue = "smtp", matchIfMissing = true)`).
-4. Return `true` from `isConfigured()` only when `EMAIL_API_KEY` is valid. Neither `EmailSenderServiceImpl`, `OtpServiceImpl`, nor `AuthServiceImpl` requires changes.
+  - When `BrevoEmailTransport` is active, SMTP credentials may be omitted and `ProductionConfigValidator` enforces `BrevoEmailTransport.isConfigured()` (non-placeholder `BREVO_API_KEY`, non-placeholder `MAIL_FROM`, and a valid `https://` `BREVO_API_ENDPOINT`).
 
 ### Controlled Manual Live OTP Email Test Procedure
 To verify SMTP credentials in a controlled manual run without modifying tracked files:
@@ -141,4 +138,10 @@ Only `/actuator/health`, `/actuator/health/liveness`, and `/actuator/health/read
    - Or run the reproducible Playwright E2E suite locally against isolated Docker Compose (`cd e2e && npm install && npm run e2e`; see [e2e/README.md](e2e/README.md)).
 
 ### Live Email Status Notice
-- Live external SMTP dispatch (`RealEmailSendTest`) remains disabled (`Skipped`) by default until production mail credentials or an HTTPS `EmailTransport` bean are configured in Phase 2.
+- **Local / Test:** Live external SMTP dispatch (`RealEmailSendTest`) remains disabled (`@Disabled`) by default so automated builds never trigger real external emails.
+- **Production (`APP_MAIL_PROVIDER=brevo`):** Transactional emails (OTP verification, welcome, order confirmation, and future password-reset mailers calling `EmailTransport`) route through `BrevoEmailTransport` over HTTPS (`POST https://api.brevo.com/v3/smtp/email`) without needing SMTP ports or `MAIL_USERNAME` / `MAIL_PASSWORD`.
+
+### Render Free Web Service (Docker, 512 MB RAM) Reference
+- **JVM Memory:** `Dockerfile` sets `ENV JAVA_TOOL_OPTIONS="-XX:+UseContainerSupport -XX:MaxRAMPercentage=55.0 -XX:ReservedCodeCacheSize=64m -Xss256k -XX:+ExitOnOutOfMemoryError -Djava.security.egd=file:/dev/./urandom"` and `ENTRYPOINT ["java", "-jar", "/app/app.jar"]`, keeping peak RSS (~`306 MiB` measured) comfortably inside Render's `512 MB` limit while allowing runtime overrides via the `JAVA_TOOL_OPTIONS` environment variable.
+- **Database Pool & Headers:** Set `DB_POOL_MAX_SIZE=5`, `DB_POOL_MIN_IDLE=1`, and `FORWARD_HEADERS_STRATEGY=framework` on Render Free behind Render's TLS proxy.
+- **Health Check Path:** `/actuator/health/readiness` (ensure `PORT=10000` matches Render's injected port).

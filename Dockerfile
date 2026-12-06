@@ -27,6 +27,7 @@ COPY --from=build /workspace/target/*.jar /app/app.jar
 RUN chown nivora:nivora /app/app.jar
 
 ENV PORT=8080
+ENV JAVA_TOOL_OPTIONS="-XX:+UseContainerSupport -XX:MaxRAMPercentage=55.0 -XX:ReservedCodeCacheSize=64m -Xss256k -XX:+ExitOnOutOfMemoryError -Djava.security.egd=file:/dev/./urandom"
 EXPOSE ${PORT}
 
 USER nivora:nivora
@@ -34,4 +35,4 @@ USER nivora:nivora
 HEALTHCHECK --interval=30s --timeout=5s --start-period=45s --retries=3 \
   CMD wget -qO- "http://127.0.0.1:${PORT}/actuator/health/readiness" >/dev/null 2>&1 || exit 1
 
-ENTRYPOINT ["java", "-XX:+UseContainerSupport", "-XX:MaxRAMPercentage=75.0", "-Djava.security.egd=file:/dev/./urandom", "-jar", "/app/app.jar"]
+ENTRYPOINT ["java", "-jar", "/app/app.jar"]

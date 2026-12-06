@@ -163,8 +163,12 @@ Under `SPRING_PROFILES_ACTIVE=prod`, `ProductionConfigValidator` fails startup i
 | `JWT_EXPIRATION` | Access token TTL in ms | Default `3600000` (1 hour) |
 | `FRONTEND_URL` | Explicit comma-separated CORS origins | Wildcard `*` is rejected by startup validation |
 | `APP_FRONTEND_URL` | Primary storefront URL for email links | Defaults to `FRONTEND_URL` if unset |
-| `MAIL_HOST`, `MAIL_PORT`, `MAIL_USERNAME`, `MAIL_PASSWORD` | SMTP transport credentials | Validated at startup when `SmtpEmailTransport` is active; explicit connection/read/write timeouts (`5000ms` default) |
-| `MAIL_FROM`, `MAIL_FROM_NAME` | Sender address and display name | `MAIL_FROM` falls back to `MAIL_USERNAME` |
+| `APP_MAIL_PROVIDER` | Email transport selector (`smtp` / `brevo`) | Defaults to `smtp` locally; set `brevo` for Render Free / PaaS HTTPS delivery |
+| `MAIL_HOST`, `MAIL_PORT`, `MAIL_USERNAME`, `MAIL_PASSWORD` | SMTP transport credentials | Validated at startup when `APP_MAIL_PROVIDER=smtp`; optional when `APP_MAIL_PROVIDER=brevo` |
+| `BREVO_API_KEY`, `BREVO_API_ENDPOINT` | Brevo HTTPS email credentials | Required when `APP_MAIL_PROVIDER=brevo`; defaults to `https://api.brevo.com/v3/smtp/email` |
+| `MAIL_FROM`, `MAIL_FROM_NAME` | Sender address and display name | Required in `prod` (`MAIL_FROM` must be a Brevo-verified sender when using `brevo`; falls back to `MAIL_USERNAME` for SMTP) |
+| `JAVA_TOOL_OPTIONS` | JVM container memory tuning | Defaults in `Dockerfile` to `-XX:MaxRAMPercentage=55.0 -XX:ReservedCodeCacheSize=64m -Xss256k`; overridable at runtime for 512 MB hosts |
+| `DB_POOL_MAX_SIZE`, `DB_POOL_MIN_IDLE` | HikariCP pool bounds (`prod`) | Defaults `10` / `2`; recommended `5` / `1` on free-tier cloud MySQL |
 | `AUTH_RATE_LIMIT_PER_MIN` | Per-IP window cap on auth/OTP routes | Default `30` requests/min (bounded in-memory bucket) |
 | `FORWARD_HEADERS_STRATEGY` | Proxy IP header handling | Default `none` (ignores spoofable `X-Forwarded-For`); set `framework` only behind trusted proxies |
 | `VITE_API_BASE_URL` | Frontend build-time backend origin | Set in hosting provider before `npm run build` |
@@ -195,8 +199,10 @@ Schema evolution is strictly managed in `src/main/resources/db/migration/`:
 
 ## 10. Email Transport & Production Mail Notes
 
-- Email delivery uses an abstracted `EmailTransport` interface, defaulting to `SmtpEmailTransport` (`spring-boot-starter-mail`) with explicit timeouts (`spring.mail.properties.mail.smtp.connectiontimeout`, `timeout`, `writetimeout`).
-- Many cloud PaaS providers (such as Railway or Render free tiers) block outbound SMTP ports (`25`/`465`/`587`). When migrating to an HTTP Email API (e.g., Resend, SendGrid, Brevo), implement an `EmailTransport` bean — `ProductionConfigValidator` automatically detects non-SMTP transports via `emailTransport.isConfigured()` instead of requiring SMTP password variables. See [DEPLOYMENT_GUIDE.md](./DEPLOYMENT_GUIDE.md) Section 4.
+- Email delivery uses the conditional `EmailTransport` abstraction:
+  - **Local Development (`APP_MAIL_PROVIDER=smtp`, default):** `SmtpEmailTransport` (`spring-boot-starter-mail`) with explicit connection/read/write timeouts (`5000ms` default).
+  - **Cloud / Render Free (`APP_MAIL_PROVIDER=brevo`):** `BrevoEmailTransport` dispatches transactional emails over HTTPS (`POST https://api.brevo.com/v3/smtp/email` on port `443`), avoiding outbound SMTP port blocks (`25`/`465`/`587`).
+- `ProductionConfigValidator` enforces `MAIL_USERNAME` / `MAIL_PASSWORD` only when `SmtpEmailTransport` is active, and enforces valid `BREVO_API_KEY` + verified `MAIL_FROM` when `BrevoEmailTransport` is active. See [DEPLOYMENT_GUIDE.md](./DEPLOYMENT_GUIDE.md).
 
 ---
 
@@ -240,7 +246,7 @@ Schema evolution is strictly managed in `src/main/resources/db/migration/`:
 All verification runs below executed locally against isolated test databases and containers (never touching existing local `secure_ecommerce` data or cloud infrastructure):
 
 - **Backend Test Suite (`mvn -o compile test-compile surefire:test` against isolated `secure_ecommerce_test` MySQL 8):**
-  - **Result:** `51` run, `0` failures, `0` errors, `1` skipped (`RealEmailSendTest`, intentionally disabled unless live SMTP test variables are configured explicitly).
+  - **Result:** `56` run, `0` failures, `0` errors, `1` skipped (`RealEmailSendTest`, intentionally disabled unless live mail test variables are configured explicitly).
 - **Frontend Dependency Audit (`npm audit` & `npm audit --omit=dev`):**
   - **Result:** `0` vulnerabilities across `101` total packages (`38` production dependencies).
 - **Frontend Lint, Build & HTTPS Bundle Check (`oxlint`, `vite build`):**
