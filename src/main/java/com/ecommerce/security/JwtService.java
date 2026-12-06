@@ -4,6 +4,7 @@ import io.jsonwebtoken.Claims;
 import io.jsonwebtoken.Jwts;
 import io.jsonwebtoken.io.Decoders;
 import io.jsonwebtoken.security.Keys;
+import jakarta.annotation.PostConstruct;
 
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.core.userdetails.UserDetails;
@@ -17,11 +18,32 @@ import java.util.function.Function;
 @Service
 public class JwtService {
 
+    private static final int MIN_KEY_BYTES = 32;
+
     @Value("${jwt.secret}")
     private String secretKey;
 
     @Value("${jwt.expiration}")
     private long jwtExpiration;
+
+    @PostConstruct
+    void validateConfiguration() {
+        if (secretKey == null || secretKey.isBlank()) {
+            throw new IllegalStateException("JWT_SECRET must be configured and non-blank.");
+        }
+        byte[] keyBytes;
+        try {
+            keyBytes = Decoders.BASE64.decode(secretKey.trim());
+        } catch (IllegalArgumentException e) {
+            throw new IllegalStateException("JWT_SECRET must be a valid Base64-encoded key.", e);
+        }
+        if (keyBytes.length < MIN_KEY_BYTES) {
+            throw new IllegalStateException("JWT_SECRET must decode to at least 256 bits (32 bytes).");
+        }
+        if (jwtExpiration <= 0) {
+            throw new IllegalStateException("jwt.expiration must be greater than 0 ms.");
+        }
+    }
 
 
     // Generate JWT token
@@ -112,7 +134,7 @@ public class JwtService {
     private SecretKey getSigningKey() {
 
         byte[] keyBytes =
-                Decoders.BASE64.decode(secretKey);
+                Decoders.BASE64.decode(secretKey.trim());
 
         return Keys.hmacShaKeyFor(keyBytes);
     }

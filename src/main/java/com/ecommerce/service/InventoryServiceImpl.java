@@ -20,6 +20,7 @@ import com.ecommerce.service.InventoryService;
 import java.util.List;
 
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 @Service
 public class InventoryServiceImpl implements InventoryService {
@@ -42,6 +43,7 @@ public class InventoryServiceImpl implements InventoryService {
     }
 
     @Override
+    @Transactional
     public InventoryResponse setInventory(
             String vendorEmail,
             Long productId,
@@ -124,6 +126,7 @@ public class InventoryServiceImpl implements InventoryService {
         );
     }
     @Override
+    @Transactional(readOnly = true)
     public InventoryResponse getInventory(
             String vendorEmail,
             Long productId
@@ -148,6 +151,7 @@ public class InventoryServiceImpl implements InventoryService {
         return mapToResponse(inventory);
     }
     @Override
+    @Transactional
     public InventoryResponse increaseStock(
             String vendorEmail,
             Long productId,
@@ -182,6 +186,7 @@ public class InventoryServiceImpl implements InventoryService {
         return mapToResponse(savedInventory);
     }
     @Override
+    @Transactional
     public InventoryResponse decreaseStock(
             String vendorEmail,
             Long productId,
@@ -267,6 +272,7 @@ public class InventoryServiceImpl implements InventoryService {
         return product;
     }
     @Override
+    @Transactional(readOnly = true)
     public List<InventoryResponse> getLowStockProducts(
             String vendorEmail
     ) {
@@ -280,6 +286,7 @@ public class InventoryServiceImpl implements InventoryService {
                 .toList();
     }
     @Override
+    @Transactional(readOnly = true)
     public InventoryResponse getProductAvailability(
             Long productId
     ) {

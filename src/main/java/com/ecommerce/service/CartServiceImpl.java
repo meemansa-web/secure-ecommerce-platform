@@ -51,7 +51,6 @@ public class CartServiceImpl implements CartService {
     }
 
     @Override
-    @Transactional(readOnly = true)
     public CartResponse getCart(String userEmail) {
         User user = getUserByEmail(userEmail);
         Cart cart = getOrCreateCart(user);

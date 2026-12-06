@@ -18,7 +18,7 @@ import com.ecommerce.repository.ProductRepository;
 import com.ecommerce.repository.UserRepository;
 import com.ecommerce.repository.VendorRepository;
 
-import jakarta.transaction.Transactional;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
 
@@ -134,6 +134,7 @@ public class ProductServiceImpl implements ProductService {
         );
     }
     @Override
+    @Transactional(readOnly = true)
     public List<ProductResponse> getVendorProducts(String vendorEmail) {
 
         User user = userRepository
@@ -165,6 +166,7 @@ public class ProductServiceImpl implements ProductService {
                 .toList();
     }
     @Override
+    @Transactional(readOnly = true)
     public ProductResponse getVendorProductById(
             String vendorEmail,
             Long productId
@@ -205,6 +207,7 @@ public class ProductServiceImpl implements ProductService {
     }
     
     @Override
+    @Transactional
     public ProductResponse updateVendorProduct(
             String vendorEmail,
             Long productId,
@@ -275,6 +278,7 @@ public class ProductServiceImpl implements ProductService {
         return mapToResponse(updatedProduct);
     }
     @Override
+    @Transactional
     public ProductResponse deactivateProduct(
             String vendorEmail,
             Long productId
@@ -320,6 +324,7 @@ public class ProductServiceImpl implements ProductService {
     }
     
     @Override
+    @Transactional
     public ProductResponse activateProduct(
             String vendorEmail,
             Long productId
@@ -372,6 +377,7 @@ public class ProductServiceImpl implements ProductService {
     }
     
     @Override
+    @Transactional(readOnly = true)
     public List<ProductResponse> getAllActiveProducts() {
 
         return productRepository
@@ -383,6 +389,7 @@ public class ProductServiceImpl implements ProductService {
     }
     
     @Override
+    @Transactional(readOnly = true)
     public ProductResponse getActiveProductById(Long productId) {
 
         Product product = productRepository
@@ -403,6 +410,7 @@ public class ProductServiceImpl implements ProductService {
     }
     
     @Override
+    @Transactional(readOnly = true)
     public List<ProductResponse> getActiveProductsByCategory(
             Long categoryId
     ) {

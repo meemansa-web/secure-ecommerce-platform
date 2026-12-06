@@ -5,21 +5,22 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.test.context.ActiveProfiles;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 
 @SpringBootTest
+@ActiveProfiles("test")
 public class RealEmailSendTest {
 
     @Autowired
     private EmailSenderService emailSenderService;
 
     @Test
-    @Disabled("Verified live SMTP delivery: uncomment only when manual verification is needed")
-    @DisplayName("Test sending real live email to meemansa2405@gmail.com or sakhla1205@gmail.com")
+    @Disabled("Disabled by default: set TEST_MAIL_RECIPIENT and SMTP credentials to run manual email verification")
+    @DisplayName("Manual test for sending live OTP email using configured recipient")
     void testSendRealEmail() {
-        assertDoesNotThrow(() -> {
-            emailSenderService.sendOtpEmail("meemansa2405@gmail.com", "789456");
-        });
+        String recipient = System.getenv().getOrDefault("TEST_MAIL_RECIPIENT", "test@example.com");
+        assertDoesNotThrow(() -> emailSenderService.sendOtpEmail(recipient, "789456"));
     }
 }

@@ -14,7 +14,7 @@ target/
 .sts4-cache
 
 ### IntelliJ IDEA ###
-.idea
+.idea/
 *.iws
 *.iml
 *.ipr
@@ -32,8 +32,21 @@ build/
 ### VS Code ###
 .vscode/
 
-# Local Environment and Secrets
+### Frontend ###
+node_modules/
+dist/
+frontend/node_modules/
+frontend/dist/
+
+### Logs ###
+*.log
+
+### Local Environment and Secrets ###
 .env
-.env.local
-.env.*.local
+.env.*
+!.env.example
+!frontend/.env.example
 application-local.properties
+application-*.local.properties
+*.pem
+*.key
