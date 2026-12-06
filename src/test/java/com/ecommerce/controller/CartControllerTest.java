@@ -21,6 +21,7 @@ import org.springframework.http.MediaType;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.transaction.annotation.Transactional;
@@ -34,6 +35,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @SpringBootTest
+@ActiveProfiles("test")
 @Transactional
 public class CartControllerTest {
 
@@ -59,6 +61,7 @@ public class CartControllerTest {
 
     private final String testEmail = "cart_controller_user@example.com";
     private Product product;
+    private UsernamePasswordAuthenticationToken auth;
 
     @BeforeEach
     void setUp() {
@@ -66,12 +69,12 @@ public class CartControllerTest {
                 .webAppContextSetup(webApplicationContext)
                 .build();
 
-        UsernamePasswordAuthenticationToken auth = new UsernamePasswordAuthenticationToken(
+        this.auth = new UsernamePasswordAuthenticationToken(
                 testEmail,
                 null,
                 List.of(new SimpleGrantedAuthority("ROLE_CUSTOMER"))
         );
-        SecurityContextHolder.getContext().setAuthentication(auth);
+        SecurityContextHolder.getContext().setAuthentication(this.auth);
 
         User user = userRepository.findByEmail(testEmail).orElseGet(() -> {
             User u = new User();
@@ -100,6 +103,8 @@ public class CartControllerTest {
             v.setUser(vendorUser);
             v.setBusinessName("Cart Test Vendor Corp");
             v.setBusinessEmail("cart_vendor@example.com");
+            v.setBusinessPhone("9876543211");
+            v.setBusinessAddress("123 Test Commerce St");
             v.setStatus(VendorStatus.APPROVED);
             return vendorRepository.save(v);
         });
@@ -131,6 +136,7 @@ public class CartControllerTest {
     @DisplayName("GET /api/cart returns empty cart initially")
     void testGetCart_InitialEmpty() throws Exception {
         mockMvc.perform(get("/api/cart")
+                        .principal(auth)
                         .contentType(MediaType.APPLICATION_JSON))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.totalItems").value(0))
@@ -149,6 +155,7 @@ public class CartControllerTest {
                 """, product.getId());
 
         mockMvc.perform(post("/api/cart/add")
+                        .principal(auth)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(requestJson))
                 .andExpect(status().isCreated())
@@ -169,6 +176,7 @@ public class CartControllerTest {
                 """, product.getId());
 
         mockMvc.perform(post("/api/cart/add")
+                        .principal(auth)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(requestJson))
                 .andExpect(status().isBadRequest())
@@ -187,12 +195,13 @@ public class CartControllerTest {
                 """, product.getId());
 
         mockMvc.perform(post("/api/cart/add")
+                        .principal(auth)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(addJson))
                 .andExpect(status().isCreated());
 
         // Now clear
-        mockMvc.perform(delete("/api/cart/clear"))
+        mockMvc.perform(delete("/api/cart/clear").principal(auth))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.totalItems").value(0))
                 .andExpect(jsonPath("$.items").isEmpty());
