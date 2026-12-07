@@ -8,6 +8,8 @@ import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
+import jakarta.persistence.LockModeType;
+import org.springframework.data.jpa.repository.Lock;
 
 import java.time.LocalDateTime;
 import java.util.Optional;
@@ -26,13 +28,19 @@ public interface OtpVerificationRepository extends JpaRepository<OtpVerification
     ) {
         return findTopByIdentifierAndPurposeOrderByCreatedAtDescIdDesc(identifier, purpose);
     }
-
-    @Lock(LockModeType.PESSIMISTIC_WRITE)
-    Optional<OtpVerification> findLockedTopByIdentifierAndPurposeOrderByCreatedAtDescIdDesc(
-            String identifier,
-            String purpose
-    );
-
+@Query(value = """
+        SELECT *
+        FROM otp_verifications
+        WHERE identifier = :identifier
+          AND purpose = :purpose
+        ORDER BY created_at DESC, id DESC
+        LIMIT 1
+        FOR UPDATE
+        """, nativeQuery = true)
+Optional<OtpVerification> findLockedTopByIdentifierAndPurposeOrderByCreatedAtDescIdDesc(
+        @Param("identifier") String identifier,
+        @Param("purpose") String purpose
+);
     @Modifying(clearAutomatically = true, flushAutomatically = true)
     @Query("""
             UPDATE OtpVerification o
