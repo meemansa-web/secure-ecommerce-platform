@@ -4,6 +4,8 @@
 
 .visual-category-section {
   padding: 3rem 0 2.5rem;
+  width: 100%;
+  max-width: 100%;
   background-color: var(--color-bg-primary, #f8fafc);
   border-bottom: 1px solid var(--color-border, rgba(0, 0, 0, 0.06));
   position: relative;
@@ -21,6 +23,7 @@
 
 .visual-header-text {
   max-width: 600px;
+  min-width: 0;
 }
 
 .visual-section-title {
@@ -41,12 +44,22 @@
 /* 3 Distinct Dimension Switcher Buttons ("alag alag hona chahiye") */
 .dimension-switcher-tabs {
   display: inline-flex;
+  flex-wrap: wrap;
+  max-width: 100%;
+  gap: 0.25rem;
   align-items: center;
   background: var(--color-surface, #ffffff);
   padding: 4px;
-  border-radius: 9999px;
+  border-radius: 18px;
   border: 1px solid var(--color-border, rgba(0, 0, 0, 0.1));
   box-shadow: 0 2px 6px rgba(0, 0, 0, 0.04);
+}
+
+@media (max-width: 480px) {
+  .dimension-tab-btn {
+    padding: 0.4rem 0.7rem;
+    font-size: 0.75rem;
+  }
 }
 
 .dimension-tab-btn {

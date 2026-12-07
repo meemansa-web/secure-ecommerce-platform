@@ -11,12 +11,24 @@ export default defineConfig({
         target: 'http://localhost:8080',
         changeOrigin: true,
       },
-      '/fast2sms-api': {
-        target: 'https://www.fast2sms.com',
-        changeOrigin: true,
-        rewrite: (path) => path.replace(/^\/fast2sms-api/, ''),
+    },
+  },
+  build: {
+    rolldownOptions: {
+      output: {
+        codeSplitting: {
+          groups: [
+            {
+              name: 'react-vendor',
+              test: /[\\/]node_modules[\\/](react|react-dom|react-router|react-router-dom)[\\/]/,
+            },
+            {
+              name: 'ui-vendor',
+              test: /[\\/]node_modules[\\/](lucide-react|axios)[\\/]/,
+            },
+          ],
+        },
       },
     },
   },
 })
-

@@ -20,6 +20,7 @@ import java.util.List;
 
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 @Service
 public class VendorServiceImpl implements VendorService {
@@ -39,6 +40,7 @@ public class VendorServiceImpl implements VendorService {
     }
 
     @Override
+    @Transactional
     public VendorRegistrationResponse registerVendor(
             VendorRegistrationRequest request
     ) {
@@ -142,6 +144,7 @@ public class VendorServiceImpl implements VendorService {
     }
 
     @Override
+    @Transactional(readOnly = true)
     public List<VendorResponse> getPendingVendors() {
 
         return vendorRepository
@@ -154,6 +157,7 @@ public class VendorServiceImpl implements VendorService {
     }
 
     @Override
+    @Transactional
     public VendorResponse approveVendor(Long vendorId) {
 
         Vendor vendor = vendorRepository
@@ -195,6 +199,7 @@ public class VendorServiceImpl implements VendorService {
     }
 
     @Override
+    @Transactional
     public VendorResponse rejectVendor(Long vendorId) {
 
         Vendor vendor = vendorRepository
@@ -254,6 +259,7 @@ public class VendorServiceImpl implements VendorService {
         );
     }
     @Override
+    @Transactional(readOnly = true)
     public VendorProfileResponse getCurrentVendor(String email) {
 
         User user = userRepository
@@ -293,6 +299,7 @@ public class VendorServiceImpl implements VendorService {
         );
     }
     @Override
+    @Transactional
     public VendorProfileResponse updateVendorProfile(
             String email,
             UpdateVendorProfileRequest request
@@ -393,6 +400,7 @@ public class VendorServiceImpl implements VendorService {
         );
     }
         @Override
+        @Transactional
         public MessageResponse changePassword(
                 String email,
                 ChangePasswordRequest request
@@ -454,6 +462,7 @@ public class VendorServiceImpl implements VendorService {
                             request.getNewPassword()
                     )
             );
+            user.setTokenVersion(user.getTokenVersion() + 1);
 
             userRepository.save(user);
 
@@ -462,6 +471,7 @@ public class VendorServiceImpl implements VendorService {
             );
     }
         @Override
+        @Transactional(readOnly = true)
         public List<VendorResponse> getAllVendors() {
 
             return vendorRepository.findAll()
@@ -470,6 +480,7 @@ public class VendorServiceImpl implements VendorService {
                     .toList();
         }
         @Override
+        @Transactional(readOnly = true)
         public VendorResponse getVendorById(Long vendorId) {
 
             Vendor vendor = vendorRepository.findById(vendorId)

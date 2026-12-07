@@ -2,19 +2,17 @@ package com.ecommerce.service;
 
 import com.ecommerce.entity.Order;
 import com.ecommerce.entity.OrderItem;
-import jakarta.mail.internet.InternetAddress;
-import jakarta.mail.internet.MimeMessage;
+import com.ecommerce.service.email.EmailMessage;
+import com.ecommerce.service.email.EmailTransport;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.mail.javamail.JavaMailSender;
-import org.springframework.mail.javamail.MimeMessageHelper;
-import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Service;
+import org.springframework.web.util.HtmlUtils;
 
 import java.text.NumberFormat;
 import java.time.format.DateTimeFormatter;
+import java.util.Arrays;
 import java.util.Locale;
 
 @Service
@@ -22,10 +20,7 @@ public class EmailSenderServiceImpl implements EmailSenderService {
 
     private static final Logger logger = LoggerFactory.getLogger(EmailSenderServiceImpl.class);
 
-    private final JavaMailSender mailSender;
-
-    @Value("${spring.mail.username:}")
-    private String mailUsername;
+    private final EmailTransport emailTransport;
 
     @Value("${app.mail.from:noreply@nivora.com}")
     private String defaultFromEmail;
@@ -33,125 +28,111 @@ public class EmailSenderServiceImpl implements EmailSenderService {
     @Value("${app.mail.from-name:Nivora}")
     private String defaultFromName;
 
-    public EmailSenderServiceImpl(@Autowired(required = false) JavaMailSender mailSender) {
-        this.mailSender = mailSender;
-    }
+    @Value("${app.frontend.url:http://localhost:5173}")
+    private String frontendUrlRaw;
 
-    private boolean isMailConfigured() {
-        return mailSender != null && mailUsername != null && !mailUsername.trim().isEmpty();
+    public EmailSenderServiceImpl(EmailTransport emailTransport) {
+        this.emailTransport = emailTransport;
     }
 
     @Override
     public void sendOtpEmail(String recipientEmail, String otpCode) {
-        if (!isMailConfigured()) {
-            logger.warn("[EMAIL SENDER NOTICE] Real email sending skipped because SMTP is not configured. Configure 'spring.mail.username' and 'spring.mail.password'.");
+        String masked = maskEmail(recipientEmail);
+        if (!emailTransport.isConfigured()) {
+            logger.warn("[EMAIL SENDER NOTICE] OTP email skipped because email transport is not configured.");
             throw new IllegalStateException("Email service is temporarily unavailable. Please contact support.");
         }
 
-        try {
-            MimeMessage message = mailSender.createMimeMessage();
-            MimeMessageHelper helper = new MimeMessageHelper(message, true, "UTF-8");
+        String safeEmail = HtmlUtils.htmlEscape(recipientEmail != null ? recipientEmail : "");
+        String safeOtp = HtmlUtils.htmlEscape(otpCode != null ? otpCode : "");
 
-            String fromAddress = (mailUsername != null && !mailUsername.trim().isEmpty()) ? mailUsername : defaultFromEmail;
-            helper.setFrom(new InternetAddress(fromAddress, defaultFromName));
-            helper.setTo(recipientEmail);
-            helper.setSubject("Your Nivora Sign-In Verification Code");
-
-            String template = """
-                <!DOCTYPE html>
-                <html>
-                <head>
-                  <meta charset="utf-8">
-                  <style>
-                    body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; background: #0b0f19; margin: 0; padding: 20px 0; color: #f8fafc; }
-                    .container { max-width: 580px; margin: 0 auto; background: #0f172a; border-radius: 12px; overflow: hidden; border: 1px solid rgba(255,255,255,0.1); }
-                    .header { background: linear-gradient(135deg, #1e293b 0%, #0f172a 100%); padding: 32px 24px; border-bottom: 2px solid #d4af37; text-align: center; }
-                    .logo { margin: 0; font-size: 26px; color: #d4af37; letter-spacing: 3px; font-weight: 700; }
-                    .tagline { margin: 6px 0 0; font-size: 11px; color: #94a3b8; letter-spacing: 1.5px; text-transform: uppercase; }
-                    .content { padding: 36px 28px; }
-                    .greeting { margin: 0 0 16px; font-size: 20px; color: #ffffff; font-weight: 600; }
-                    .text { margin: 0 0 24px; font-size: 15px; color: #cbd5e1; line-height: 1.6; }
-                    .otp-box { background: rgba(212, 175, 55, 0.08); border: 2px dashed #d4af37; border-radius: 12px; padding: 24px; text-align: center; margin: 0 auto 28px; max-width: 340px; }
-                    .otp-code { font-size: 38px; font-weight: 800; letter-spacing: 10px; color: #d4af37; font-family: monospace; }
-                    .otp-exp { margin: 10px 0 0; font-size: 12px; color: #94a3b8; }
-                    .security-card { background: rgba(255, 255, 255, 0.03); border-radius: 8px; border: 1px solid rgba(255, 255, 255, 0.06); padding: 16px; font-size: 13px; color: #94a3b8; line-height: 1.5; margin-bottom: 20px; }
-                    .security-title { color: #f1f5f9; font-weight: 600; margin-bottom: 6px; }
-                    .footer { background: rgba(0, 0, 0, 0.3); padding: 20px; text-align: center; font-size: 12px; color: #64748b; border-top: 1px solid rgba(255,255,255,0.06); }
-                  </style>
-                </head>
-                <body>
-                  <div class="container">
-                    <div class="header">
-                      <div class="logo">NIVORA</div>
-                      <div class="tagline">Authentication & Security Verification</div>
-                    </div>
-                    <div class="content">
-                      <h2 class="greeting">Sign-In Verification Code</h2>
-                      <p class="text">You recently requested to sign in to your Nivora account. Use the one-time verification code below to complete authentication:</p>
-                      <div class="otp-box">
-                        <div class="otp-code">{{OTP_CODE}}</div>
-                        <p class="otp-exp">Valid for <strong>5 minutes</strong> only</p>
-                      </div>
-                      <div class="security-card">
-                        <div class="security-title">Security Information:</div>
-                        <div>• This code is for your eyes only. Never share your OTP with anyone.</div>
-                        <div>• If you did not initiate this sign-in attempt, please secure your account immediately.</div>
-                      </div>
-                    </div>
-                    <div class="footer">
-                      <p style="margin: 0 0 6px 0;">This email was sent to {{RECIPIENT_EMAIL}} regarding your Nivora account.</p>
-                      <p style="margin: 0;">&copy; Nivora E-Commerce Platform. All rights reserved.</p>
-                    </div>
+        String template = """
+            <!DOCTYPE html>
+            <html>
+            <head>
+              <meta charset="utf-8">
+              <style>
+                body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; background: #0b0f19; margin: 0; padding: 20px 0; color: #f8fafc; }
+                .container { max-width: 580px; margin: 0 auto; background: #0f172a; border-radius: 12px; overflow: hidden; border: 1px solid rgba(255,255,255,0.1); }
+                .header { background: linear-gradient(135deg, #1e293b 0%, #0f172a 100%); padding: 32px 24px; border-bottom: 2px solid #d4af37; text-align: center; }
+                .logo { margin: 0; font-size: 26px; color: #d4af37; letter-spacing: 3px; font-weight: 700; }
+                .tagline { margin: 6px 0 0; font-size: 11px; color: #94a3b8; letter-spacing: 1.5px; text-transform: uppercase; }
+                .content { padding: 36px 28px; }
+                .greeting { margin: 0 0 16px; font-size: 20px; color: #ffffff; font-weight: 600; }
+                .text { margin: 0 0 24px; font-size: 15px; color: #cbd5e1; line-height: 1.6; }
+                .otp-box { background: rgba(212, 175, 55, 0.08); border: 2px dashed #d4af37; border-radius: 12px; padding: 24px; text-align: center; margin: 0 auto 28px; max-width: 340px; }
+                .otp-code { font-size: 38px; font-weight: 800; letter-spacing: 10px; color: #d4af37; font-family: monospace; }
+                .otp-exp { margin: 10px 0 0; font-size: 12px; color: #94a3b8; }
+                .security-card { background: rgba(255, 255, 255, 0.03); border-radius: 8px; border: 1px solid rgba(255, 255, 255, 0.06); padding: 16px; font-size: 13px; color: #94a3b8; line-height: 1.5; margin-bottom: 20px; }
+                .security-title { color: #f1f5f9; font-weight: 600; margin-bottom: 6px; }
+                .footer { background: rgba(0, 0, 0, 0.3); padding: 20px; text-align: center; font-size: 12px; color: #64748b; border-top: 1px solid rgba(255,255,255,0.06); }
+              </style>
+            </head>
+            <body>
+              <div class="container">
+                <div class="header">
+                  <div class="logo">NIVORA</div>
+                  <div class="tagline">Authentication & Security Verification</div>
+                </div>
+                <div class="content">
+                  <h2 class="greeting">Sign-In Verification Code</h2>
+                  <p class="text">You recently requested to sign in to your Nivora account. Use the one-time verification code below to complete authentication:</p>
+                  <div class="otp-box">
+                    <div class="otp-code">{{OTP_CODE}}</div>
+                    <p class="otp-exp">Valid for <strong>5 minutes</strong> only</p>
                   </div>
-                </body>
-                </html>
-                """;
+                  <div class="security-card">
+                    <div class="security-title">Security Information:</div>
+                    <div>• This code is for your eyes only. Never share your OTP with anyone.</div>
+                    <div>• If you did not initiate this sign-in attempt, please secure your account immediately.</div>
+                  </div>
+                </div>
+                <div class="footer">
+                  <p style="margin: 0 0 6px 0;">This email was sent to {{RECIPIENT_EMAIL}} regarding your Nivora account.</p>
+                  <p style="margin: 0;">&copy; Nivora E-Commerce Platform. All rights reserved.</p>
+                </div>
+              </div>
+            </body>
+            </html>
+            """;
 
-            String html = template
-                    .replace("{{OTP_CODE}}", otpCode)
-                    .replace("{{RECIPIENT_EMAIL}}", recipientEmail);
+        String html = template
+                .replace("{{OTP_CODE}}", safeOtp)
+                .replace("{{RECIPIENT_EMAIL}}", safeEmail);
 
-            helper.setText(html, true);
-            mailSender.send(message);
-            logger.info("[EMAIL SENDER] Successfully sent real live OTP email to {}", recipientEmail);
-
+        try {
+            emailTransport.send(new EmailMessage(
+                    recipientEmail,
+                    defaultFromEmail,
+                    defaultFromName,
+                    "Your Nivora Sign-In Verification Code",
+                    html
+            ));
+            logger.info("[EMAIL SENDER] Dispatched OTP email to {}", masked);
         } catch (Exception e) {
-            logger.error("[EMAIL SENDER ERROR] Failed to send OTP email to {}: {}", recipientEmail, e.getMessage());
-            throw new RuntimeException("Failed to dispatch verification email via Gmail SMTP: " + e.getMessage(), e);
+            logger.error("[EMAIL SENDER ERROR] Failed to dispatch OTP email to {} ({})", masked, e.getClass().getSimpleName());
+            throw new IllegalStateException("Failed to dispatch verification email.", e);
         }
     }
 
     @Override
-    @Async
     public void sendOrderConfirmationEmail(Order order) {
         if (order == null || order.getUser() == null || order.getUser().getEmail() == null) {
             return;
         }
 
         String recipientEmail = order.getUser().getEmail();
-        String customerName = (order.getUser().getFirstname() != null ? order.getUser().getFirstname() : "Valued Member");
+        String masked = maskEmail(recipientEmail);
+        String customerName = order.getUser().getFirstname() != null ? order.getUser().getFirstname() : "Valued Member";
 
-        if (!isMailConfigured()) {
-            logger.warn("\n"
-                    + "=========================================================================\n"
-                    + "[ORDER EMAIL NOTICE] Real email skipped (SMTP credentials not configured).\n"
-                    + "Order #{} for customer {} ({}) - Total: INR {}\n"
-                    + "=========================================================================",
-                    order.getOrderNumber(), customerName, recipientEmail, order.getTotalAmount()
-            );
+        if (!emailTransport.isConfigured()) {
+            logger.warn("[ORDER EMAIL NOTICE] Real email skipped (email transport not configured) for order #{}",
+                    order.getOrderNumber());
             return;
         }
 
         try {
-            MimeMessage message = mailSender.createMimeMessage();
-            MimeMessageHelper helper = new MimeMessageHelper(message, true, "UTF-8");
-
-            String fromAddress = (mailUsername != null && !mailUsername.trim().isEmpty()) ? mailUsername : defaultFromEmail;
-            helper.setFrom(new InternetAddress(fromAddress, defaultFromName));
-            helper.setTo(recipientEmail);
-            helper.setSubject("Order Confirmed! #" + order.getOrderNumber() + " — Nivora Order & Tracking");
-
-            NumberFormat inrFormat = NumberFormat.getCurrencyInstance(new Locale("en", "IN"));
+            NumberFormat inrFormat = NumberFormat.getCurrencyInstance(Locale.of("en", "IN"));
             String formattedTotal = inrFormat.format(order.getTotalAmount() != null ? order.getTotalAmount() : 0);
 
             StringBuilder itemsHtml = new StringBuilder();
@@ -171,7 +152,12 @@ public class EmailSenderServiceImpl implements EmailSenderService {
                             %s
                           </td>
                         </tr>
-                    """.formatted(item.getProductName(), item.getQuantity(), itemPrice, itemTotal));
+                    """.formatted(
+                            HtmlUtils.htmlEscape(item.getProductName() != null ? item.getProductName() : "Item"),
+                            item.getQuantity(),
+                            HtmlUtils.htmlEscape(itemPrice),
+                            HtmlUtils.htmlEscape(itemTotal)
+                    ));
                 }
             }
 
@@ -182,6 +168,8 @@ public class EmailSenderServiceImpl implements EmailSenderService {
             String paymentMethod = (order.getPayment() != null && order.getPayment().getPaymentMethod() != null)
                     ? order.getPayment().getPaymentMethod().name()
                     : "Online";
+
+            String ordersLink = resolvePrimaryFrontendUrl() + "/customer/orders";
 
             String template = """
                 <!DOCTYPE html>
@@ -247,7 +235,7 @@ public class EmailSenderServiceImpl implements EmailSenderService {
                       </div>
 
                       <div style="text-align: center; margin: 28px 0 10px;">
-                        <a href="http://localhost:5173/customer/orders" style="display: inline-block; background: #d4af37; color: #0b0f19; font-weight: 700; font-size: 14px; padding: 12px 28px; border-radius: 6px; text-decoration: none; text-transform: uppercase; letter-spacing: 1px;">
+                        <a href="{{ORDERS_URL}}" style="display: inline-block; background: #d4af37; color: #0b0f19; font-weight: 700; font-size: 14px; padding: 12px 28px; border-radius: 6px; text-decoration: none; text-transform: uppercase; letter-spacing: 1px;">
                           Track Your Order Online
                         </a>
                       </div>
@@ -262,40 +250,43 @@ public class EmailSenderServiceImpl implements EmailSenderService {
                 """;
 
             String html = template
-                    .replace("{{ORDER_NUMBER}}", order.getOrderNumber())
-                    .replace("{{ORDER_DATE}}", dateStr)
-                    .replace("{{CUSTOMER_NAME}}", customerName)
+                    .replace("{{ORDER_NUMBER}}", HtmlUtils.htmlEscape(order.getOrderNumber()))
+                    .replace("{{ORDER_DATE}}", HtmlUtils.htmlEscape(dateStr))
+                    .replace("{{CUSTOMER_NAME}}", HtmlUtils.htmlEscape(customerName))
                     .replace("{{ITEMS_HTML}}", itemsHtml.toString())
-                    .replace("{{TOTAL_AMOUNT}}", formattedTotal)
-                    .replace("{{SHIPPING_ADDRESS}}", order.getShippingAddress() != null ? order.getShippingAddress() : "Standard Address")
-                    .replace("{{PAYMENT_METHOD}}", paymentMethod)
-                    .replace("{{RECIPIENT_EMAIL}}", recipientEmail);
+                    .replace("{{TOTAL_AMOUNT}}", HtmlUtils.htmlEscape(formattedTotal))
+                    .replace("{{SHIPPING_ADDRESS}}", HtmlUtils.htmlEscape(
+                            order.getShippingAddress() != null ? order.getShippingAddress() : "Standard Address"))
+                    .replace("{{PAYMENT_METHOD}}", HtmlUtils.htmlEscape(paymentMethod))
+                    .replace("{{ORDERS_URL}}", HtmlUtils.htmlEscape(ordersLink))
+                    .replace("{{RECIPIENT_EMAIL}}", HtmlUtils.htmlEscape(recipientEmail));
 
-            helper.setText(html, true);
-            mailSender.send(message);
-            logger.info("[EMAIL SENDER] Successfully sent real order confirmation email for #{} to {}", order.getOrderNumber(), recipientEmail);
+            emailTransport.send(new EmailMessage(
+                    recipientEmail,
+                    defaultFromEmail,
+                    defaultFromName,
+                    "Order Confirmed! #" + order.getOrderNumber() + " — Nivora Order & Tracking",
+                    html
+            ));
+            logger.info("[EMAIL SENDER] Dispatched order confirmation email for #{} to {}", order.getOrderNumber(), masked);
 
         } catch (Exception e) {
-            logger.error("[EMAIL SENDER ERROR] Failed to send order confirmation email for #{}: {}", order.getOrderNumber(), e.getMessage(), e);
+            logger.error("[EMAIL SENDER ERROR] Failed to send order confirmation email for #{} to {} ({})",
+                    order.getOrderNumber(), masked, e.getClass().getSimpleName());
         }
     }
 
     @Override
-    @Async
     public void sendWelcomeEmail(String recipientEmail, String username, String role) {
-        if (!isMailConfigured()) {
-            logger.warn("[WELCOME EMAIL NOTICE] Real email skipped (SMTP credentials not configured). Welcome email for {} ({})", username, recipientEmail);
+        String masked = maskEmail(recipientEmail);
+        if (!emailTransport.isConfigured()) {
+            logger.warn("[WELCOME EMAIL NOTICE] Real email skipped (email transport not configured) for {}", masked);
             return;
         }
 
         try {
-            MimeMessage message = mailSender.createMimeMessage();
-            MimeMessageHelper helper = new MimeMessageHelper(message, true, "UTF-8");
-
-            String fromAddress = (mailUsername != null && !mailUsername.trim().isEmpty()) ? mailUsername : defaultFromEmail;
-            helper.setFrom(new InternetAddress(fromAddress, defaultFromName));
-            helper.setTo(recipientEmail);
-            helper.setSubject("Welcome to Nivora! Your " + role.toLowerCase() + " profile is ready 🎉");
+            String safeRole = role != null ? role : "CUSTOMER";
+            String loginLink = resolvePrimaryFrontendUrl() + "/login";
 
             String template = """
                 <!DOCTYPE html>
@@ -323,7 +314,7 @@ public class EmailSenderServiceImpl implements EmailSenderService {
                       <p class="text">Thank you for joining Nivora. Your <strong>{{ROLE}}</strong> account is now registered and active.</p>
                       <p class="text">You can sign in securely using your registered email (<strong>{{RECIPIENT_EMAIL}}</strong>) with either your password or a one-time verification OTP code.</p>
                       <div style="text-align: center; margin: 28px 0;">
-                        <a href="http://localhost:5173/login" style="display: inline-block; background: #d4af37; color: #0b0f19; font-weight: 700; font-size: 14px; padding: 12px 28px; border-radius: 6px; text-decoration: none; text-transform: uppercase;">
+                        <a href="{{LOGIN_URL}}" style="display: inline-block; background: #d4af37; color: #0b0f19; font-weight: 700; font-size: 14px; padding: 12px 28px; border-radius: 6px; text-decoration: none; text-transform: uppercase;">
                           Sign In to Nivora
                         </a>
                       </div>
@@ -337,16 +328,46 @@ public class EmailSenderServiceImpl implements EmailSenderService {
                 """;
 
             String html = template
-                    .replace("{{USERNAME}}", username != null ? username : "Valued Member")
-                    .replace("{{ROLE}}", role != null ? role : "CUSTOMER")
-                    .replace("{{RECIPIENT_EMAIL}}", recipientEmail);
+                    .replace("{{USERNAME}}", HtmlUtils.htmlEscape(username != null ? username : "Valued Member"))
+                    .replace("{{ROLE}}", HtmlUtils.htmlEscape(safeRole))
+                    .replace("{{LOGIN_URL}}", HtmlUtils.htmlEscape(loginLink))
+                    .replace("{{RECIPIENT_EMAIL}}", HtmlUtils.htmlEscape(recipientEmail != null ? recipientEmail : ""));
 
-            helper.setText(html, true);
-            mailSender.send(message);
-            logger.info("[EMAIL SENDER] Successfully sent welcome email to {}", recipientEmail);
+            emailTransport.send(new EmailMessage(
+                    recipientEmail,
+                    defaultFromEmail,
+                    defaultFromName,
+                    "Welcome to Nivora! Your " + safeRole.toLowerCase() + " profile is ready",
+                    html
+            ));
+            logger.info("[EMAIL SENDER] Dispatched welcome email to {}", masked);
 
         } catch (Exception e) {
-            logger.error("[EMAIL SENDER ERROR] Failed to send welcome email to {}: {}", recipientEmail, e.getMessage(), e);
+            logger.error("[EMAIL SENDER ERROR] Failed to send welcome email to {} ({})", masked, e.getClass().getSimpleName());
         }
+    }
+
+    String resolvePrimaryFrontendUrl() {
+        if (frontendUrlRaw == null || frontendUrlRaw.isBlank()) {
+            return "http://localhost:5173";
+        }
+        String first = Arrays.stream(frontendUrlRaw.split(","))
+                .map(String::trim)
+                .filter(s -> !s.isEmpty())
+                .findFirst()
+                .orElse("http://localhost:5173");
+        return first.replaceAll("/+$", "");
+    }
+
+    private String maskEmail(String email) {
+        if (email == null || !email.contains("@")) {
+            return "***";
+        }
+        int atIndex = email.indexOf('@');
+        if (atIndex <= 2) {
+            return "***" + email.substring(atIndex);
+        }
+        String local = email.substring(0, atIndex);
+        return local.charAt(0) + "***" + local.charAt(local.length() - 1) + email.substring(atIndex);
     }
 }

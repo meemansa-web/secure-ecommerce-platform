@@ -17,12 +17,10 @@ import com.ecommerce.repository.InventoryRepository;
 import com.ecommerce.repository.ProductRepository;
 import com.ecommerce.repository.UserRepository;
 import com.ecommerce.repository.VendorRepository;
-
-import jakarta.transaction.Transactional;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
-
-import org.springframework.stereotype.Service;
 
 @Service
 public class ProductServiceImpl implements ProductService {
@@ -33,92 +31,209 @@ public class ProductServiceImpl implements ProductService {
     private final VendorRepository vendorRepository;
     private final InventoryRepository inventoryRepository;
 
-    
-
-    public ProductServiceImpl(ProductRepository productRepository, CategoryRepository categoryRepository,
-			UserRepository userRepository, VendorRepository vendorRepository, InventoryRepository inventoryRepository) {
-		super();
-		this.productRepository = productRepository;
-		this.categoryRepository = categoryRepository;
-		this.userRepository = userRepository;
-		this.vendorRepository = vendorRepository;
-		this.inventoryRepository = inventoryRepository;
-	}
-
-	@Override
-	@Transactional
-    public ProductResponse createProduct(
-            String vendorEmail,
-            ProductRequest request
+    public ProductServiceImpl(
+            ProductRepository productRepository,
+            CategoryRepository categoryRepository,
+            UserRepository userRepository,
+            VendorRepository vendorRepository,
+            InventoryRepository inventoryRepository
     ) {
+        this.productRepository = productRepository;
+        this.categoryRepository = categoryRepository;
+        this.userRepository = userRepository;
+        this.vendorRepository = vendorRepository;
+        this.inventoryRepository = inventoryRepository;
+    }
 
-        User user = userRepository
-                .findByEmail(vendorEmail.toLowerCase())
-                .orElseThrow(() ->
-                        new UserNotFoundException(
-                                "Vendor user not found"
-                        )
-                );
-
-        Vendor vendor = vendorRepository
-                .findByUserId(user.getId())
-                .orElseThrow(() ->
-                        new VendorNotFoundException(
-                                "Vendor profile not found"
-                        )
-                );
-
-        if (vendor.getStatus() != VendorStatus.APPROVED) {
-            throw new IllegalArgumentException(
-                    "Only approved vendors can create products"
-            );
-        }
+    @Override
+    @Transactional
+    public ProductResponse createProduct(String vendorEmail, ProductRequest request) {
+        Vendor vendor = getApprovedVendor(vendorEmail);
 
         Category category = categoryRepository
                 .findById(request.getCategoryId())
-                .orElseThrow(() ->
-                        new CategoryNotFoundException(
-                                "Category not found with id: "
-                                        + request.getCategoryId()
-                        )
-                );
+                .orElseThrow(() -> new CategoryNotFoundException(
+                        "Category not found with id: " + request.getCategoryId()
+                ));
 
         if (!category.isActive()) {
-            throw new IllegalArgumentException(
-                    "Cannot add product to an inactive category"
-            );
+            throw new IllegalArgumentException("Cannot add product to an inactive category");
         }
 
         Product product = new Product();
-
         product.setName(request.getName().trim());
-
         product.setDescription(
-                request.getDescription() != null
-                        ? request.getDescription().trim()
-                        : null
+                request.getDescription() != null ? request.getDescription().trim() : null
         );
-
         product.setPrice(request.getPrice());
         product.setCategory(category);
         product.setVendor(vendor);
         product.setActive(true);
 
-        Product savedProduct =
-                productRepository.save(product);
-        Inventory inventory = new Inventory();
+        Product savedProduct = productRepository.save(product);
 
+        Inventory inventory = new Inventory();
         inventory.setProduct(savedProduct);
         inventory.setQuantity(0);
         inventory.setLowStockThreshold(5);
-
         inventoryRepository.save(inventory);
-          
+
         return mapToResponse(savedProduct);
     }
 
-    private ProductResponse mapToResponse(Product product) {
+    @Override
+    @Transactional(readOnly = true)
+    public List<ProductResponse> getVendorProducts(String vendorEmail) {
+        Vendor vendor = getApprovedVendor(vendorEmail);
 
+        return productRepository
+                .findByVendorId(vendor.getId())
+                .stream()
+                .map(this::mapToResponse)
+                .toList();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public ProductResponse getVendorProductById(String vendorEmail, Long productId) {
+        Vendor vendor = getApprovedVendor(vendorEmail);
+        Product product = getOwnedProduct(vendor, productId);
+        return mapToResponse(product);
+    }
+
+    @Override
+    @Transactional
+    public ProductResponse updateVendorProduct(String vendorEmail, Long productId, ProductRequest request) {
+        Vendor vendor = getApprovedVendor(vendorEmail);
+        Product product = getOwnedProduct(vendor, productId);
+
+        Category category = categoryRepository
+                .findById(request.getCategoryId())
+                .orElseThrow(() -> new CategoryNotFoundException(
+                        "Category not found with id: " + request.getCategoryId()
+                ));
+
+        if (!category.isActive()) {
+            throw new IllegalArgumentException("Cannot assign product to an inactive category");
+        }
+
+        product.setName(request.getName().trim());
+        product.setDescription(
+                request.getDescription() != null ? request.getDescription().trim() : null
+        );
+        product.setPrice(request.getPrice());
+        product.setCategory(category);
+
+        Product updatedProduct = productRepository.save(product);
+        return mapToResponse(updatedProduct);
+    }
+
+    @Override
+    @Transactional
+    public ProductResponse deactivateProduct(String vendorEmail, Long productId) {
+        Vendor vendor = getApprovedVendor(vendorEmail);
+        Product product = getOwnedProduct(vendor, productId);
+
+        if (!product.isActive()) {
+            throw new IllegalArgumentException("Product is already inactive");
+        }
+
+        product.setActive(false);
+        return mapToResponse(productRepository.save(product));
+    }
+
+    @Override
+    @Transactional
+    public ProductResponse activateProduct(String vendorEmail, Long productId) {
+        Vendor vendor = getApprovedVendor(vendorEmail);
+        Product product = getOwnedProduct(vendor, productId);
+
+        if (product.isActive()) {
+            throw new IllegalArgumentException("Product is already active");
+        }
+
+        if (!product.getCategory().isActive()) {
+            throw new IllegalArgumentException("Cannot activate product because category is inactive");
+        }
+
+        product.setActive(true);
+        return mapToResponse(productRepository.save(product));
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<ProductResponse> getAllActiveProducts() {
+        return productRepository
+                .findByActiveTrue()
+                .stream()
+                .filter(product -> product.getCategory().isActive()
+                        && product.getVendor().getStatus() == VendorStatus.APPROVED)
+                .map(this::mapToResponse)
+                .toList();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public ProductResponse getActiveProductById(Long productId) {
+        Product product = productRepository
+                .findById(productId)
+                .orElseThrow(() -> new ProductNotFoundException("Product not found with id: " + productId));
+
+        if (!product.isActive()
+                || !product.getCategory().isActive()
+                || product.getVendor().getStatus() != VendorStatus.APPROVED) {
+            throw new ProductNotFoundException("Product not found with id: " + productId);
+        }
+
+        return mapToResponse(product);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<ProductResponse> getActiveProductsByCategory(Long categoryId) {
+        Category category = categoryRepository
+                .findById(categoryId)
+                .orElseThrow(() -> new CategoryNotFoundException("Category not found with id: " + categoryId));
+
+        if (!category.isActive()) {
+            throw new CategoryNotFoundException("Category not found with id: " + categoryId);
+        }
+
+        return productRepository
+                .findByCategoryIdAndActiveTrue(categoryId)
+                .stream()
+                .filter(product -> product.getVendor().getStatus() == VendorStatus.APPROVED)
+                .map(this::mapToResponse)
+                .toList();
+    }
+
+    private Vendor getApprovedVendor(String vendorEmail) {
+        User user = userRepository
+                .findByEmail(vendorEmail.trim().toLowerCase())
+                .orElseThrow(() -> new UserNotFoundException("Vendor user not found"));
+
+        Vendor vendor = vendorRepository
+                .findByUserId(user.getId())
+                .orElseThrow(() -> new VendorNotFoundException("Vendor profile not found"));
+
+        if (vendor.getStatus() != VendorStatus.APPROVED) {
+            throw new IllegalArgumentException("Only approved vendors can manage products");
+        }
+        return vendor;
+    }
+
+    private Product getOwnedProduct(Vendor vendor, Long productId) {
+        Product product = productRepository
+                .findById(productId)
+                .orElseThrow(() -> new ProductNotFoundException("Product not found with id: " + productId));
+
+        if (!product.getVendor().getId().equals(vendor.getId())) {
+            throw new ProductNotFoundException("Product not found with id: " + productId);
+        }
+        return product;
+    }
+
+    private ProductResponse mapToResponse(Product product) {
         return new ProductResponse(
                 product.getId(),
                 product.getName(),
@@ -133,300 +248,4 @@ public class ProductServiceImpl implements ProductService {
                 product.getUpdatedAt()
         );
     }
-    @Override
-    public List<ProductResponse> getVendorProducts(String vendorEmail) {
-
-        User user = userRepository
-                .findByEmail(vendorEmail.toLowerCase())
-                .orElseThrow(() ->
-                        new UserNotFoundException(
-                                "Vendor user not found"
-                        )
-                );
-
-        Vendor vendor = vendorRepository
-                .findByUserId(user.getId())
-                .orElseThrow(() ->
-                        new VendorNotFoundException(
-                                "Vendor profile not found"
-                        )
-                );
-
-        if (vendor.getStatus() != VendorStatus.APPROVED) {
-            throw new IllegalArgumentException(
-                    "Only approved vendors can view products"
-            );
-        }
-
-        return productRepository
-                .findByVendorId(vendor.getId())
-                .stream()
-                .map(this::mapToResponse)
-                .toList();
-    }
-    @Override
-    public ProductResponse getVendorProductById(
-            String vendorEmail,
-            Long productId
-    ) {
-
-        User user = userRepository
-                .findByEmail(vendorEmail.toLowerCase())
-                .orElseThrow(() ->
-                        new UserNotFoundException(
-                                "Vendor user not found"
-                        )
-                );
-
-        Vendor vendor = vendorRepository
-                .findByUserId(user.getId())
-                .orElseThrow(() ->
-                        new VendorNotFoundException(
-                                "Vendor profile not found"
-                        )
-                );
-
-        Product product = productRepository
-                .findById(productId)
-                .orElseThrow(() ->
-                        new ProductNotFoundException(
-                                "Product not found with id: " + productId
-                        )
-                );
-
-        // Ownership validation
-        if (!product.getVendor().getId().equals(vendor.getId())) {
-            throw new ProductNotFoundException(
-                    "Product not found with id: " + productId
-            );
-        }
-
-        return mapToResponse(product);
-    }
-    
-    @Override
-    public ProductResponse updateVendorProduct(
-            String vendorEmail,
-            Long productId,
-            ProductRequest request
-    ) {
-
-        User user = userRepository
-                .findByEmail(vendorEmail.toLowerCase())
-                .orElseThrow(() ->
-                        new UserNotFoundException(
-                                "Vendor user not found"
-                        )
-                );
-
-        Vendor vendor = vendorRepository
-                .findByUserId(user.getId())
-                .orElseThrow(() ->
-                        new VendorNotFoundException(
-                                "Vendor profile not found"
-                        )
-                );
-
-        Product product = productRepository
-                .findById(productId)
-                .orElseThrow(() ->
-                        new ProductNotFoundException(
-                                "Product not found with id: " + productId
-                        )
-                );
-
-        // Check product ownership
-        if (!product.getVendor().getId().equals(vendor.getId())) {
-            throw new ProductNotFoundException(
-                    "Product not found with id: " + productId
-            );
-        }
-
-        Category category = categoryRepository
-                .findById(request.getCategoryId())
-                .orElseThrow(() ->
-                        new CategoryNotFoundException(
-                                "Category not found with id: "
-                                        + request.getCategoryId()
-                        )
-                );
-
-        if (!category.isActive()) {
-            throw new IllegalArgumentException(
-                    "Cannot assign product to an inactive category"
-            );
-        }
-
-        product.setName(request.getName().trim());
-
-        product.setDescription(
-                request.getDescription() != null
-                        ? request.getDescription().trim()
-                        : null
-        );
-
-        product.setPrice(request.getPrice());
-
-        product.setCategory(category);
-
-        Product updatedProduct =
-                productRepository.save(product);
-
-        return mapToResponse(updatedProduct);
-    }
-    @Override
-    public ProductResponse deactivateProduct(
-            String vendorEmail,
-            Long productId
-    ) {
-
-        User user = userRepository
-                .findByEmail(vendorEmail.toLowerCase())
-                .orElseThrow(() ->
-                        new UserNotFoundException("Vendor user not found")
-                );
-
-        Vendor vendor = vendorRepository
-                .findByUserId(user.getId())
-                .orElseThrow(() ->
-                        new VendorNotFoundException("Vendor profile not found")
-                );
-
-        Product product = productRepository
-                .findById(productId)
-                .orElseThrow(() ->
-                        new ProductNotFoundException(
-                                "Product not found with id: " + productId
-                        )
-                );
-
-        if (!product.getVendor().getId().equals(vendor.getId())) {
-            throw new ProductNotFoundException(
-                    "Product not found with id: " + productId
-            );
-        }
-
-        if (!product.isActive()) {
-            throw new IllegalArgumentException(
-                    "Product is already inactive"
-            );
-        }
-
-        product.setActive(false);
-
-        Product updatedProduct = productRepository.save(product);
-
-        return mapToResponse(updatedProduct);
-    }
-    
-    @Override
-    public ProductResponse activateProduct(
-            String vendorEmail,
-            Long productId
-    ) {
-
-        User user = userRepository
-                .findByEmail(vendorEmail.toLowerCase())
-                .orElseThrow(() ->
-                        new UserNotFoundException("Vendor user not found")
-                );
-
-        Vendor vendor = vendorRepository
-                .findByUserId(user.getId())
-                .orElseThrow(() ->
-                        new VendorNotFoundException("Vendor profile not found")
-                );
-
-        Product product = productRepository
-                .findById(productId)
-                .orElseThrow(() ->
-                        new ProductNotFoundException(
-                                "Product not found with id: " + productId
-                        )
-                );
-
-        if (!product.getVendor().getId().equals(vendor.getId())) {
-            throw new ProductNotFoundException(
-                    "Product not found with id: " + productId
-            );
-        }
-
-        if (product.isActive()) {
-            throw new IllegalArgumentException(
-                    "Product is already active"
-            );
-        }
-
-        // Category bhi active honi chahiye
-        if (!product.getCategory().isActive()) {
-            throw new IllegalArgumentException(
-                    "Cannot activate product because category is inactive"
-            );
-        }
-
-        product.setActive(true);
-
-        Product updatedProduct = productRepository.save(product);
-
-        return mapToResponse(updatedProduct);
-    }
-    
-    @Override
-    public List<ProductResponse> getAllActiveProducts() {
-
-        return productRepository
-                .findByActiveTrue()
-                .stream()
-                .filter(product -> product.getCategory().isActive())
-                .map(this::mapToResponse)
-                .toList();
-    }
-    
-    @Override
-    public ProductResponse getActiveProductById(Long productId) {
-
-        Product product = productRepository
-                .findById(productId)
-                .orElseThrow(() ->
-                        new ProductNotFoundException(
-                                "Product not found with id: " + productId
-                        )
-                );
-
-        if (!product.isActive() || !product.getCategory().isActive()) {
-            throw new ProductNotFoundException(
-                    "Product not found with id: " + productId
-            );
-        }
-
-        return mapToResponse(product);
-    }
-    
-    @Override
-    public List<ProductResponse> getActiveProductsByCategory(
-            Long categoryId
-    ) {
-
-        Category category = categoryRepository
-                .findById(categoryId)
-                .orElseThrow(() ->
-                        new CategoryNotFoundException(
-                                "Category not found with id: " + categoryId
-                        )
-                );
-
-        if (!category.isActive()) {
-            throw new CategoryNotFoundException(
-                    "Category not found with id: " + categoryId
-            );
-        }
-
-        return productRepository
-                .findByCategoryIdAndActiveTrue(categoryId)
-                .stream()
-                .map(this::mapToResponse)
-                .toList();
-    }
-    
-    
 }

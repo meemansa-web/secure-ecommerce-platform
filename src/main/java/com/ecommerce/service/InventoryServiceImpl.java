@@ -7,6 +7,7 @@ import com.ecommerce.entity.Inventory;
 import com.ecommerce.entity.Product;
 import com.ecommerce.entity.User;
 import com.ecommerce.entity.Vendor;
+import com.ecommerce.enums.VendorStatus;
 import com.ecommerce.exception.InventoryNotFoundException;
 import com.ecommerce.exception.ProductNotFoundException;
 import com.ecommerce.exception.UserNotFoundException;
@@ -20,6 +21,7 @@ import com.ecommerce.service.InventoryService;
 import java.util.List;
 
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 @Service
 public class InventoryServiceImpl implements InventoryService {
@@ -42,42 +44,14 @@ public class InventoryServiceImpl implements InventoryService {
     }
 
     @Override
+    @Transactional
     public InventoryResponse setInventory(
             String vendorEmail,
             Long productId,
             InventoryRequest request
     ) {
-
-        User user = userRepository
-                .findByEmail(vendorEmail.toLowerCase())
-                .orElseThrow(() ->
-                        new UserNotFoundException(
-                                "Vendor user not found"
-                        )
-                );
-
-        Vendor vendor = vendorRepository
-                .findByUserId(user.getId())
-                .orElseThrow(() ->
-                        new VendorNotFoundException(
-                                "Vendor profile not found"
-                        )
-                );
-
-        Product product = productRepository
-                .findById(productId)
-                .orElseThrow(() ->
-                        new ProductNotFoundException(
-                                "Product not found with id: " + productId
-                        )
-                );
-
-        // Vendor can manage only their own product
-        if (!product.getVendor().getId().equals(vendor.getId())) {
-            throw new ProductNotFoundException(
-                    "Product not found with id: " + productId
-            );
-        }
+        Vendor vendor = getVendor(vendorEmail);
+        Product product = getVendorProduct(vendor, productId);
 
         Inventory inventory = inventoryRepository
                 .findByProductId(productId)
@@ -88,14 +62,9 @@ public class InventoryServiceImpl implements InventoryService {
                 });
 
         inventory.setQuantity(request.getQuantity());
+        inventory.setLowStockThreshold(request.getLowStockThreshold());
 
-        inventory.setLowStockThreshold(
-                request.getLowStockThreshold()
-        );
-
-        Inventory savedInventory =
-                inventoryRepository.save(inventory);
-
+        Inventory savedInventory = inventoryRepository.save(inventory);
         return mapToResponse(savedInventory);
     }
 
@@ -124,6 +93,7 @@ public class InventoryServiceImpl implements InventoryService {
         );
     }
     @Override
+    @Transactional(readOnly = true)
     public InventoryResponse getInventory(
             String vendorEmail,
             Long productId
@@ -148,6 +118,7 @@ public class InventoryServiceImpl implements InventoryService {
         return mapToResponse(inventory);
     }
     @Override
+    @Transactional
     public InventoryResponse increaseStock(
             String vendorEmail,
             Long productId,
@@ -182,6 +153,7 @@ public class InventoryServiceImpl implements InventoryService {
         return mapToResponse(savedInventory);
     }
     @Override
+    @Transactional
     public InventoryResponse decreaseStock(
             String vendorEmail,
             Long productId,
@@ -226,20 +198,28 @@ public class InventoryServiceImpl implements InventoryService {
     private Vendor getVendor(String vendorEmail) {
 
         User user = userRepository
-                .findByEmail(vendorEmail.toLowerCase())
+                .findByEmail(vendorEmail.trim().toLowerCase())
                 .orElseThrow(() ->
                         new UserNotFoundException(
                                 "Vendor user not found"
                         )
                 );
 
-        return vendorRepository
+        Vendor vendor = vendorRepository
                 .findByUserId(user.getId())
                 .orElseThrow(() ->
                         new VendorNotFoundException(
                                 "Vendor profile not found"
                         )
                 );
+
+        if (vendor.getStatus() != VendorStatus.APPROVED) {
+            throw new IllegalArgumentException(
+                    "Only approved vendors can manage inventory"
+            );
+        }
+
+        return vendor;
     }
 
     private Product getVendorProduct(
@@ -267,6 +247,7 @@ public class InventoryServiceImpl implements InventoryService {
         return product;
     }
     @Override
+    @Transactional(readOnly = true)
     public List<InventoryResponse> getLowStockProducts(
             String vendorEmail
     ) {
@@ -280,6 +261,7 @@ public class InventoryServiceImpl implements InventoryService {
                 .toList();
     }
     @Override
+    @Transactional(readOnly = true)
     public InventoryResponse getProductAvailability(
             Long productId
     ) {
@@ -292,9 +274,10 @@ public class InventoryServiceImpl implements InventoryService {
                         )
                 );
 
-        // Public should not see inactive products
+        // Public should not see inactive or unapproved vendor products
         if (!product.isActive()
-                || !product.getCategory().isActive()) {
+                || !product.getCategory().isActive()
+                || product.getVendor().getStatus() != VendorStatus.APPROVED) {
 
             throw new ProductNotFoundException(
                     "Product not found with id: " + productId
@@ -310,6 +293,29 @@ public class InventoryServiceImpl implements InventoryService {
                         )
                 );
 
-        return mapToResponse(inventory);
+        return mapToPublicResponse(inventory);
+    }
+
+    private InventoryResponse mapToPublicResponse(Inventory inventory) {
+        int quantity = inventory.getQuantity();
+        int threshold = inventory.getLowStockThreshold();
+        boolean inStock = quantity > 0;
+        boolean lowStock = quantity > 0 && quantity <= threshold;
+
+        // Do not expose internal inventory IDs, restock thresholds, timestamps,
+        // or exact bulk stock levels on public unauthenticated endpoints.
+        Integer publicQuantity = lowStock ? quantity : null;
+
+        return new InventoryResponse(
+                null,
+                inventory.getProduct().getId(),
+                inventory.getProduct().getName(),
+                publicQuantity,
+                null,
+                lowStock,
+                inStock,
+                null,
+                null
+        );
     }
 }

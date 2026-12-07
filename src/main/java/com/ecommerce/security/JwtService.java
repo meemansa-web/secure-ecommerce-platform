@@ -4,6 +4,7 @@ import io.jsonwebtoken.Claims;
 import io.jsonwebtoken.Jwts;
 import io.jsonwebtoken.io.Decoders;
 import io.jsonwebtoken.security.Keys;
+import jakarta.annotation.PostConstruct;
 
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.core.userdetails.UserDetails;
@@ -17,18 +18,45 @@ import java.util.function.Function;
 @Service
 public class JwtService {
 
+    private static final int MIN_KEY_BYTES = 32;
+
     @Value("${jwt.secret}")
     private String secretKey;
 
     @Value("${jwt.expiration}")
     private long jwtExpiration;
 
+    @PostConstruct
+    void validateConfiguration() {
+        if (secretKey == null || secretKey.isBlank()) {
+            throw new IllegalStateException("JWT_SECRET must be configured and non-blank.");
+        }
+        byte[] keyBytes;
+        try {
+            keyBytes = Decoders.BASE64.decode(secretKey.trim());
+        } catch (IllegalArgumentException e) {
+            throw new IllegalStateException("JWT_SECRET must be a valid Base64-encoded key.", e);
+        }
+        if (keyBytes.length < MIN_KEY_BYTES) {
+            throw new IllegalStateException("JWT_SECRET must decode to at least 256 bits (32 bytes).");
+        }
+        if (jwtExpiration <= 0) {
+            throw new IllegalStateException("jwt.expiration must be greater than 0 ms.");
+        }
+    }
 
-    // Generate JWT token
+
+    // Generate JWT token with default tokenVersion 0
     public String generateToken(UserDetails userDetails) {
+        return generateToken(userDetails, 0);
+    }
+
+    // Generate JWT token bound to user's tokenVersion
+    public String generateToken(UserDetails userDetails, int tokenVersion) {
 
         return Jwts.builder()
                 .subject(userDetails.getUsername())
+                .claim("tv", tokenVersion)
                 .issuedAt(new Date(System.currentTimeMillis()))
                 .expiration(
                         new Date(
@@ -38,6 +66,12 @@ public class JwtService {
                 )
                 .signWith(getSigningKey())
                 .compact();
+    }
+
+    // Extract token version claim (defaults to 0 if absent in legacy tokens)
+    public int extractTokenVersion(String token) {
+        Integer tv = extractClaim(token, claims -> claims.get("tv", Integer.class));
+        return tv != null ? tv : 0;
     }
 
 
@@ -51,7 +85,7 @@ public class JwtService {
     }
 
 
-    // Check whether JWT is valid
+    // Check whether JWT is valid for an active, unlocked user and current tokenVersion
     public boolean isTokenValid(
             String token,
             UserDetails userDetails
@@ -60,9 +94,16 @@ public class JwtService {
         String username =
                 extractUsername(token);
 
-        return username.equals(
-                userDetails.getUsername()
-        ) && !isTokenExpired(token);
+        boolean versionMatches = true;
+        if (userDetails instanceof CustomUserDetails customUserDetails) {
+            versionMatches = extractTokenVersion(token) == customUserDetails.getTokenVersion();
+        }
+
+        return username.equals(userDetails.getUsername())
+                && !isTokenExpired(token)
+                && versionMatches
+                && userDetails.isEnabled()
+                && userDetails.isAccountNonLocked();
     }
 
 
@@ -112,7 +153,7 @@ public class JwtService {
     private SecretKey getSigningKey() {
 
         byte[] keyBytes =
-                Decoders.BASE64.decode(secretKey);
+                Decoders.BASE64.decode(secretKey.trim());
 
         return Keys.hmacShaKeyFor(keyBytes);
     }

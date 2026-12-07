@@ -52,6 +52,9 @@ public class User {
     @Column(name = "failed_login_attmeps", nullable = false)
     private int failedLoginAttmeps = 0;
 
+    @Column(name = "token_version", nullable = false)
+    private int tokenVersion = 0;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private LocalDateTime createdAt;
 
@@ -168,6 +171,14 @@ public class User {
 
     public void setFailedLoginAttmeps(int failedLoginAttmeps) {
         this.failedLoginAttmeps = failedLoginAttmeps;
+    }
+
+    public int getTokenVersion() {
+        return tokenVersion;
+    }
+
+    public void setTokenVersion(int tokenVersion) {
+        this.tokenVersion = tokenVersion;
     }
 
 

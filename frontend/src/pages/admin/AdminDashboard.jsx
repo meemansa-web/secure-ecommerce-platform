@@ -146,8 +146,21 @@ export default function AdminDashboard() {
         pendingVendors: pendingVendorsRes.status === 'fulfilled' && Array.isArray(pendingVendorsRes.value) ? pendingVendorsRes.value : [],
         categories: categoriesRes.status === 'fulfilled' && Array.isArray(categoriesRes.value) ? categoriesRes.value : [],
       })
-    } catch {
-      setError('Unable to load dashboard information. Please try refreshing.')
+
+      const firstRejected = [customersRes, vendorsRes, pendingVendorsRes, categoriesRes].find(
+        (r) => r.status === 'rejected'
+      )
+      if (firstRejected) {
+        setError(
+          firstRejected.reason?.userMessage ||
+            firstRejected.reason?.response?.data?.message ||
+            'Some dashboard metrics could not be loaded. Please try refreshing.'
+        )
+      } else {
+        setError(null)
+      }
+    } catch (err) {
+      setError(err?.userMessage || 'Unable to load dashboard information. Please try refreshing.')
     } finally {
       setLoading(false)
       setRefreshing(false)

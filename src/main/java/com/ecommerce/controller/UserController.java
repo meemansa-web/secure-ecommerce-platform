@@ -2,6 +2,7 @@ package com.ecommerce.controller;
 
 import com.ecommerce.dto.response.UserResponse;
 import com.ecommerce.entity.User;
+import com.ecommerce.exception.UserNotFoundException;
 import com.ecommerce.repository.UserRepository;
 
 import org.springframework.http.ResponseEntity;
@@ -25,12 +26,12 @@ public class UserController {
             Authentication authentication
     ) {
 
-        String email = authentication.getName();
+        String email = authentication.getName().trim().toLowerCase();
 
         User user = userRepository
                 .findByEmail(email)
                 .orElseThrow(
-                        () -> new RuntimeException(
+                        () -> new UserNotFoundException(
                                 "User not found"
                         )
                 );
