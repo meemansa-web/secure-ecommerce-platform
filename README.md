@@ -1,8 +1,26 @@
 # Nivora — Secure Multi-Tenant E-Commerce Platform
 
-Nivora is a production-hardened, multi-tenant e-commerce marketplace featuring Role-Based Access Control (RBAC) across `CUSTOMER`, `VENDOR`, and `ADMIN` portals, JWT authentication with password-change token revocation, HMAC-SHA256 email OTP login, Flyway database migrations, Docker containerization, and a React + Vite storefront SPA.
+![Java](https://img.shields.io/badge/Java-21-orange) ![Spring Boot](https://img.shields.io/badge/Spring%20Boot-4.1.3-6DB33F) ![Spring Security](https://img.shields.io/badge/Spring%20Security-6DB33F) ![React](https://img.shields.io/badge/React-19-61DAFB) ![MySQL](https://img.shields.io/badge/MySQL-8.0%2B-4479A1) ![JWT](https://img.shields.io/badge/Auth-JWT-black) ![Docker](https://img.shields.io/badge/Docker-Multi--Stage-2496ED) ![Maven](https://img.shields.io/badge/Build-Maven-C71A36)
 
-> **Project Status:** Phase 1 (Pre-Deployment Readiness) verified locally. Cloud resource provisioning and external deployment are intentionally deferred to Phase 2; see [DEPLOYMENT_GUIDE.md](./DEPLOYMENT_GUIDE.md) for deployment procedures.
+Nivora is a production-hardened, multi-tenant e-commerce marketplace featuring Role-Based Access Control (RBAC) across `CUSTOMER`, `VENDOR`, and `ADMIN` portals, JWT authentication with password-change token revocation, HMAC-SHA256 email OTP login, Flyway database migrations, Docker containerization, Brevo HTTPS / SMTP transactional email delivery, and a React + Vite storefront SPA.
+
+> **Deployment Readiness:** Production-ready for Render (Docker backend), Vercel (React/Vite SPA), TiDB Cloud / MySQL 8.0+, and Brevo HTTPS email delivery; see [DEPLOYMENT_GUIDE.md](./DEPLOYMENT_GUIDE.md) for deployment and secret management procedures.
+
+---
+
+## System Architecture
+
+```mermaid
+flowchart TD
+    A[React + Vite SPA] -->|HTTPS / REST + JWT| B[Spring Security & AuthRateLimitFilter]
+    B -->|JWT + tokenVersion validation| C[REST Controllers]
+    C --> D[Transactional Services]
+    D --> E[Spring Data JPA & Flyway]
+    E --> F[(MySQL 8.0+ / TiDB Cloud)]
+    D --> G[EmailTransport]
+    G -->|APP_MAIL_PROVIDER=brevo| H[Brevo HTTPS API]
+    G -->|APP_MAIL_PROVIDER=smtp| I[Gmail SMTP]
+```
 
 ---
 
@@ -292,3 +310,11 @@ All verification runs below executed locally against isolated test databases and
 - **CORS blocked in browser**: Ensure `FRONTEND_URL` matches the exact protocol, host, and port of the deployed frontend origin (no trailing slash).
 - **Flyway fails on pre-Stage-B database (`Found non-empty schema without schema history table`)**: Follow the manual `V1` baseline procedure in [DATABASE_MIGRATION_GUIDE.md](./DATABASE_MIGRATION_GUIDE.md) after backing up the database.
 - **JDK 21 Maven Surefire Mockito warning/failure**: Ensure ByteBuddy agent is passed cleanly when running outside standard plugins if Mockito self-attach is restricted (`-DargLine=-javaagent:<path-to-byte-buddy-agent.jar>`).
+
+---
+
+## Contributions & Author
+
+Suggestions and improvements are welcome. Open an issue or submit a pull request with a clear description.
+
+**Author:** **Meemansa Sakhla** — GitHub: [meemansa-web](https://github.com/meemansa-web)
